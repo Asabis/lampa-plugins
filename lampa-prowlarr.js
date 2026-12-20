@@ -2,7 +2,37 @@
     'use strict';
 
     var app = window.Lampa;
-    if (!app || !window.Lampa.Listener || !app.Parser || !app.SettingsApi || window.lampaHomeProwlarr) return;
+    if (!app || !window.Lampa.Listener || !app.Parser || !app.SettingsApi) return;
+    var home = 'http://192.168.0.36';
+    var homeSearch = home + ':9696/api/v1/search';
+    var homeApp = home + ':8790';
+    var service = home + ':8787/lampa-search/';
+
+    // Some TVs still have local installs alongside CUB. Retire each exact
+    // duplicate only after Lampa has actually loaded its Pages replacement.
+    function removeLocalCopies() {
+        var plugins = app.Plugins;
+        if (!plugins || !plugins.loaded || !plugins.get || !plugins.remove || !atHome()) return;
+        var loaded = plugins.loaded();
+        if (!Array.isArray(loaded)) return;
+        var pages = 'https://asabis.github.io/lampa-plugins/';
+        var old = home + ':8787/';
+        var files = ['lampa-prowlarr.js', 'rezkacomment-tizen.js'];
+        plugins.get().slice().forEach(function (plugin) {
+            if (!plugin || !plugin.url) return;
+            files.forEach(function (file) {
+                if (plugin.url === old + file && loaded.indexOf(pages + file) >= 0) plugins.remove(plugin);
+            });
+        });
+    }
+    if (app.Plugins && !window.homePagesChecked) {
+        window.homePagesChecked = true;
+        if (window.appready) window.setTimeout(removeLocalCopies, 0);
+        else app.Listener.follow('app', function (e) {
+            if (e.type === 'ready') removeLocalCopies();
+        });
+    }
+    if (window.lampaHomeProwlarr) return;
     window.lampaHomeProwlarr = true;
 
     function isSearchEndpoint(url) {
@@ -14,9 +44,6 @@
         });
     }
 
-    var home = 'http://192.168.0.36';
-    var service = home + ':8787/lampa-search/';
-    var homeSearch = home + ':9696/api/v1/search';
     function atHome() {
         if (app.Storage.field('parser_torrent_type') !== 'prowlarr') return false;
         var use = app.Storage.field('parser_use_link') || 'one';
@@ -433,6 +460,37 @@
     }
     function notify(text) { if (app.Noty) app.Noty.show(text); }
 
+    // The public HTTP site may have no browser permission to access LAN
+    // resources. Transfer only a card ID and a season, never account state.
+    var location = window.location || {};
+    var resume = location.host === '192.168.0.36:8790' &&
+        /[?&]home_list=(\d{1,2})(?:&|$)/.exec(location.search || '');
+    var resumeId = resume && /[?&]card=(\d+)(?:&|$)/.exec(location.search);
+    function homeCard(params, season) {
+        var movie = params.movie;
+        if (!movie || !/^\d+$/.test(movie.id) || !app.Select || !app.Controller ||
+            !/^(?:www\.)?lampa\.(?:mx|ms|cc|su|tv)$/i.test(location.hostname || '') ||
+            params.from_search || params.global || params.clarification) return '';
+        var source = movie.source || (params.card && params.card.source) || 'tmdb';
+        if (!/^(?:tmdb|cub|kp)$/.test(source)) return '';
+        return homeApp + '/?card=' + movie.id + '&media=' + (movie.original_name ? 'tv' : 'movie') +
+            '&source=' + source + '&home_list=' + season;
+    }
+    function offerHome(url) {
+        app.Select.show({
+            title: 'Сайт не подключился к домашнему поиску',
+            items: [
+                { title: 'Открыть в домашней Lampa', subtitle: 'Та же карточка и выбор раздачи в домашней сети', open: true },
+                { title: 'Остаться здесь' }
+            ],
+            onBack: back,
+            onSelect: function (choice) {
+                if (choice.open) window.location.assign(url);
+                else back();
+            }
+        });
+    }
+
     function search(params, complete, error) {
         var job = {};
         active.push(job);
@@ -499,6 +557,14 @@
             }
             finish(response, history, chosen.audio, pending);
         }
+        function disconnected() {
+            if (job.stopped) return;
+            var url = !succeeded && homeCard(params, season);
+            if (!url) return fallback();
+            stopSearch(job);
+            if (!params.homeQuick) error('Нет соединения с домашним сервером');
+            offerHome(url);
+        }
         function fallback() {
             if (job.stopped) return;
             unavailableUntil = Date.now() + 30000;
@@ -520,18 +586,20 @@
             xhr.onload = function () {
                 if (job.stopped) return;
                 job.xhr = null;
+                if (!xhr.status) return disconnected();
                 var data;
                 try { data = JSON.parse(xhr.responseText); } catch (ignore) {}
                 if (xhr.status !== 200 || !data || !Array.isArray(data.items)) return fallback();
                 receive(unpack(data.items), data.pending, more);
             };
-            xhr.onerror = xhr.ontimeout = fallback;
+            xhr.onerror = disconnected;
+            xhr.ontimeout = fallback;
             try {
                 xhr.open('GET', url, true);
                 xhr.timeout = more ? 7500 : 5500;
                 xhr.setRequestHeader('X-Lampa-Search', '1');
                 xhr.send();
-            } catch (ignore) { fallback(); }
+            } catch (ignore) { disconnected(); }
         }
         if (params.homeQuick) {
             job.loading = true;
@@ -652,6 +720,15 @@
         }
         add('Смотреть · RU', 'home-watch', true);
         add('Топ-5', 'home-top', false);
+        if (resumeId && String(e.data.movie.id) === resumeId[1]) {
+            var season = Number(resume[1]);
+            resumeId = null;
+            // Let Lampa finish mounting the full card. A link never starts playback.
+            window.setTimeout(function () {
+                if (app.Activity && app.Activity.active && app.Activity.active() !== e.object) return;
+                quick(e.data.movie, season, false);
+            }, 0);
+        }
     });
 
     var watching;
