@@ -2,9 +2,8 @@
     'use strict';
 
     var app = window.Lampa;
-    if (!app || !window.Lampa.Listener || !app.Parser || !app.SettingsApi) return;
+    if (!app || !app.Listener || !app.Parser) return;
     var home = 'http://192.168.0.36';
-    var homeSearch = home + ':9696/api/v1/search';
     var homeApp = home + ':8790';
     var service = home + ':8787/lampa-search/';
 
@@ -67,15 +66,24 @@
         });
     }
 
+    function homeEndpoint(value, port) {
+        var host = String(value || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+        return host === '192.168.0.36:' + port || host === 'mediaasabis:' + port || host === 'mediaasabis.local:' + port;
+    }
+
     function atHome() {
         if (app.Storage.field('parser_torrent_type') !== 'prowlarr') return false;
         var use = app.Storage.field('parser_use_link') || 'one';
         var base = app.Storage.field(use === 'two' ? 'prowlarr_url_two' : 'prowlarr_url');
-        return !!base && use !== 'both' &&
-            app.Utils.buildUrl(app.Utils.checkEmptyUrl(base), '/api/v1/search', []) === homeSearch;
+        return use !== 'both' && homeEndpoint(base, 9696);
+    }
+    function homeButtons() {
+        return app.Storage.field('parser_use') && (atHome() ||
+            (app.Torserver && app.Torserver.url && homeEndpoint(app.Torserver.url(), 8090)));
     }
 
     function setting(name, title, values, description) {
+        if (!app.SettingsApi || !app.SettingsApi.addParam) return;
         app.SettingsApi.addParam({
             component: 'parser', param: { name: name, type: 'select', default: 'auto', values: values },
             field: { name: title, description: description }
@@ -102,6 +110,7 @@
     }
     var device = capabilities();
     var studios = [
+        ['Time Media Group', /\btime[ ._-]+media[ ._-]+group\b/i],
         ['LostFilm', /lost[ ._-]?film/i], ['HDRezka', /hdrezka/i], ['Кубик в Кубе', /кубик в кубе|\bkubik\b/i],
         ['NewStudio', /newstudio/i], ['AlexFilm', /alexfilm/i], ['BaibaKo', /baibako/i],
         ['AniLibria', /anilibria/i], ['AniDub', /anidub/i], ['Green Tea', /green[ ._-]?tea/i],
@@ -163,9 +172,13 @@
     function releaseKey(item) {
         return 'r_' + app.Utils.hash([item.Tracker, item.Title, item.Size].join('|'));
     }
+    function searchTitle(title) {
+        // Russian catalogues append a grammatical ending to years. Trackers often omit it.
+        return String(title || '').replace(/\b((?:19|20)\d{2})[-‑–]й(?=$|[\s.,:/)])/gi, '$1');
+    }
     function matchesCard(item, movie) {
         if (/\b(?:trailer|sample|behind the scenes|soundtrack|bonus)\b|трейлер|саундтрек|дополнительные материалы/i.test(item.Title)) return false;
-        function clean(t) { return String(t).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g,' ').trim(); }
+        function clean(t) { return searchTitle(t).toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g,' ').trim(); }
         var title = ' ' + clean(item.Title) + ' ';
         return [movie.title, movie.name, movie.original_title, movie.original_name].some(function (name) {
             var part = name && clean(name);
@@ -277,7 +290,7 @@
     });
 
     var audioSetting = 'home_prowlarr_audio';
-    app.SettingsApi.addParam({
+    if (app.SettingsApi && app.SettingsApi.addParam) app.SettingsApi.addParam({
         component: 'parser',
         param: {
             name: audioSetting, type: 'select', default: 'prefer',
@@ -302,6 +315,8 @@
         var foreign = /(?:eng(?:lish)?|ukr|jpn)[ ._-]+(?:audio|dub)|(?:audio|звук|аудио)\s*[:=]\s*(?:eng|англ|ukr|jpn)|\b(?:dub|mvo|dvo)\s*[(]?(?:ukr|eng)\b| - (?:ukrainian|english)$/;
         if (foreign.test(text) || /\b(?:eng(?:lish)?|ukr|jpn)[ ._-]+only\b/.test(text) || /(?:украинск|английск)[а-яё]* (?:дубляж|озвуч|звук)|(?:дубляж|озвучка)\s*[:=(]\s*(?:укр|англ)/.test(text)) return 0;
         if (/\b(?:lost[ ._-]?film|hdrezka(?: studio)?|newstudio|alexfilm|baibako|anilibria|anidub|jaskier|amedia|tvshows|kravec|le-production|red head sound)\b|кубик в кубе|амедиа|кравец|невафильм|студия банда|дублированн|многоголос(?:ый|ая)|двухголос(?:ый|ая)/.test(text)) return 2;
+        // An explicitly credited voice-over and Russian subtitles can coexist.
+        if (local && /\b(?:mvo|dvo|avo|dub)\s*\([^)]*(?:time media group|green tea)\b/i.test(text)) return 2;
         if (subs.test(text)) return 0;
         if (/\b(?:rus(?:sian)?\s*[+/,]\s*(?:eng|ukr|jpn)|(?:eng|ukr|jpn)\s*[+/,]\s*rus(?:sian)?)\b|\[\s*rus\s+eng\s*\]/.test(text)) return 2;
         // Russian trackers often abbreviate дублированный / многоголосый / двухголосый.
@@ -342,7 +357,7 @@
     }
 
     function partialEpisodes(title) {
-        var match = /(?:E|[[(])(\d{1,3})(?:[-–]E?(\d{1,3}))?(?:\s+(?:из|of)\s+|\/)(\d{1,3})\b/i.exec(title);
+        var match = /(?:E|[[(]|сери[ия][:\s]+)(\d{1,3})(?:[-–]E?(\d{1,3}))?(?:\s+(?:из|of)\s+|\/)(\d{1,3})\b/i.exec(title);
         if (!match) {
             var single = /\b(?:S\d{1,2}E|\d{1,2}x)(\d{1,3})(?!\d|[-–]E?\d)/i.exec(title);
             return single ? 'Серия ' + Number(single[1]) : '';
@@ -399,10 +414,13 @@
         var movie = params.movie;
         var series = movie && movie.original_name;
         var year = movie && parseInt(series ? movie.first_air_date : movie.release_date, 10);
+        var numbered = !all && !params.global && !params.from_search && !params.clarification &&
+            movie && searchTitle(movie.title || movie.name) !== (movie.title || movie.name || '');
         var byLink = Object.create(null);
         var ranked = [[], [], []];
         rows.forEach(function (item) {
             if (!item || !item.MagnetUri || (!all && !(item.Seeders > 0))) return;
+            if (numbered && !matchesCard(item, movie)) return;
             if (season) {
                 var range = seasonRange(item.Title);
                 if (range ? season < range[0] || season > range[1] :
@@ -451,6 +469,11 @@
             list.push(withTitle(params, alternate));
         }
         if (list.length === 2 && !/[а-яё]/i.test(primary) && /[а-яё]/i.test(alternate)) list.reverse();
+        if (list.length === 2 && /[а-яё]/i.test(list[0].search) &&
+            !/[a-zа-яё]/i.test(list[1].search.replace(/\sS\d+(?:E\d+)?$/i, '')) &&
+            /\b(?:19|20)\d{2}\b/.test(list[1].search)) list.pop();
+        if (primary === params.search_one || primary === params.search_two)
+            list = list.map(function (p) { return withTitle(p, searchTitle(p.search)); });
         return list;
     }
 
@@ -603,6 +626,10 @@
             if (job.stopped) return;
             unavailableUntil = Date.now() + 30000;
             if (succeeded) return receive([], false, true);
+            if (!atHome()) {
+                stopSearch(job);
+                return error('Домашний поиск недоступен');
+            }
             originalGet.call(app.Parser, titles[term], function (data) {
                 receive(data && data.Results, false, true);
             }, function (reason) {
@@ -635,7 +662,7 @@
                 xhr.send();
             } catch (ignore) { disconnected(); }
         }
-        if (params.homeQuick) {
+        if (params.homeQuick && app.Loading) {
             job.loading = true;
             app.Loading.start(function () { stopSearch(job); }, 'Ищем раздачи с русским звуком…');
         }
@@ -643,7 +670,8 @@
     }
 
     app.Parser.get = function (params, complete, error) {
-        if (!params || !params.search || !atHome()) return originalGet.apply(this, arguments);
+        if (!params || !params.search || (!atHome() && !((params.homeRussian || params.homeAll) && homeButtons())))
+            return originalGet.apply(this, arguments);
         search(params, complete, error);
     };
 
@@ -714,7 +742,7 @@
         });
     }
     function quick(movie, season, auto) {
-        if (!atHome() || !app.Storage.field('parser_use')) return back();
+        if (!homeButtons()) return back();
         if (movie.original_name && movie.number_of_seasons > 1 && !season) {
             var seasons = [];
             for (var i = 1; i <= Math.min(movie.number_of_seasons, 200); i++) {
@@ -735,32 +763,53 @@
         }, function () { back(); notify('Домашний поиск недоступен'); });
     }
 
-    app.Listener.follow('full', function (e) {
-        if (e.type !== 'complite' || !e.body || !e.data || !e.data.movie || !atHome() ||
-            !app.Storage.field('parser_use') || !app.Loading || !app.Torrent || !app.Select ||
-            (window.lampa_settings && !window.lampa_settings.torrents_use)) return;
-        var button = e.body.find('.button--play').first();
-        var torrent = e.body.find('.view--torrent').first();
-        if (!torrent.length || torrent.hasClass('hide') || e.body.find('.home-watch').length) return;
-        if (!button.length) button = torrent;
-        function add(name, css, auto) {
-            var node = (auto ? button : torrent).clone().removeClass('view--torrent button--play hide focus')
-                .addClass('selector ' + css);
-            node.find('span').text(name);
+    // TV layouts can move the native torrent action into a hidden source list.
+    // Mount independent buttons on the visible row, with readable icons when collapsed.
+    function mountButtons(body, movie) {
+        var $ = window.jQuery || window.$;
+        if (!$ || !body || !body.find) return;
+        var row = body.find('.full-start-new__buttons, .full-start__buttons').not('.hide').first();
+        if (!row.length) return;
+        var anchor = row.children('.button--book').first();
+        function add(name, css, badge, auto) {
+            if (row.children('.' + css).length) return;
+            var node = $('<div class="full-start__button selector ' + css + '" aria-label="' + name + '">' +
+                '<svg viewBox="0 0 32 32" width="32" height="32" fill="currentColor">' +
+                '<rect x="1" y="4" width="30" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="2"/>' +
+                '<text x="16" y="22" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold">' +
+                badge + '</text></svg><span>' + name + '</span></div>');
             node.on('hover:enter', function (event, context) {
-                quick(e.data.movie, context && context.season, auto);
+                quick(movie, context && context.season, auto);
             });
-            button.before(node);
+            if (anchor.length) anchor.before(node);
+            else row.append(node);
         }
-        add('Смотреть · RU', 'home-watch', true);
-        add('Топ-5', 'home-top', false);
-        if (resumeId && String(e.data.movie.id) === resumeId[1]) {
+        add('Смотреть · RU', 'home-watch', 'RU', true);
+        add('Топ-5', 'home-top', '5', false);
+    }
+
+    app.Listener.follow('full', function (e) {
+        if ((e.type !== 'complite' && e.type !== 'complete') || !homeButtons() || !app.Torrent || !app.Select ||
+            (window.lampa_settings && (window.lampa_settings.torrents_use === false || window.lampa_settings.read_only))) return;
+        var movie = e.data && e.data.movie || e.object && (e.object.movie || e.object.card);
+        if (!movie) return;
+        function mount() {
+            var activity = e.object && e.object.activity;
+            var body = activity && typeof activity.render === 'function' && activity.render() || e.body;
+            if (body && !body.find && window.$) body = window.$(body);
+            mountButtons(body, movie);
+        }
+        mount();
+        // Some TV extensions rebuild this row after the full-card event.
+        window.setTimeout(mount, 300);
+        window.setTimeout(mount, 1200);
+        if (resumeId && String(movie.id) === resumeId[1]) {
             var season = Number(resume[1]);
             resumeId = null;
             // Let Lampa finish mounting the full card. A link never starts playback.
             window.setTimeout(function () {
                 if (app.Activity && app.Activity.active && app.Activity.active() !== e.object) return;
-                quick(e.data.movie, season, false);
+                quick(movie, season, false);
             }, 0);
         }
     });
