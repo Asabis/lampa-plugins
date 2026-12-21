@@ -10,7 +10,7 @@
 
     // Some TVs still have local installs alongside CUB. Retire each exact
     // duplicate only after Lampa has actually loaded its Pages replacement.
-    function removeLocalCopies() {
+    function syncLocalPlugins() {
         var plugins = app.Plugins;
         if (!plugins || !plugins.loaded || !plugins.get || !plugins.remove || !atHome()) return;
         var loaded = plugins.loaded();
@@ -24,12 +24,35 @@
                 if (plugin.url === old + file && loaded.indexOf(pages + file) >= 0) plugins.remove(plugin);
             });
         });
+        // Local installs also load when the same extension is disabled in CUB.
+        // Apply the account choice once. A later manual re-enable stays local.
+        var marker = 'home_player_plugins_v1';
+        if (!plugins.save || !app.Account || !app.Account.Permit || !app.Account.Permit.access ||
+            loaded.indexOf(pages + files[0]) < 0 || !app.Storage.get || app.Storage.get(marker, false)) return;
+        var account = app.Storage.get('account_plugins', '[]');
+        if (!Array.isArray(account)) return;
+        var changed = false;
+        function address(p) { return String(p && p.url || '').replace(/^https?:\/\//, ''); }
+        plugins.get().forEach(function (plugin) {
+            var url = address(plugin);
+            if (url !== 'cub.red/plugin/tracks' && url !== 'plugin.rootu.top/ts-preload.js') return;
+            var same = account.filter(function (p) { return address(p) === url; });
+            if (plugin.status && same.length && same.every(function (p) { return p.status === 0 || p.status === false; })) {
+                plugin.status = 0;
+                changed = true;
+            }
+        });
+        if (changed) {
+            plugins.save();
+            app.Storage.set(marker, true, true);
+            notify('Настройки плеера обновлены из CUB. Перезапустите Lampa.');
+        }
     }
     if (app.Plugins && !window.homePagesChecked) {
         window.homePagesChecked = true;
-        if (window.appready) window.setTimeout(removeLocalCopies, 0);
+        if (window.appready) window.setTimeout(syncLocalPlugins, 0);
         else app.Listener.follow('app', function (e) {
-            if (e.type === 'ready') removeLocalCopies();
+            if (e.type === 'ready') syncLocalPlugins();
         });
     }
     if (window.lampaHomeProwlarr) return;
@@ -201,6 +224,9 @@
             Number(y.safe) - Number(x.safe) || Number(y.preferred) - Number(x.preferred) ||
             y.score - x.score || bySeeds(a,b);
     }
+    function canOffer(item) {
+        return !item.homePick.failed && !item.homePartial && item.homePick.pixels <= 1440;
+    }
     function bestFive(items) {
         var picks = [];
         function take(label, candidates) {
@@ -211,7 +237,7 @@
             }
         }
         var pool = items.filter(function (item) { return item.homePick.safe; });
-        if (!pool.length) pool = items.filter(function (item) { return !item.homePick.failed && !item.homePartial && item.homePick.pixels <= 1440; });
+        if (!pool.length) pool = items.filter(canOffer);
         take('Рекомендуем', pool.filter(function (item) { return item.homePick.auto; }));
         take('Качество', pool.slice().sort(function (a,b) { return b.homePick.quality - a.homePick.quality || byRating(a,b); }));
         take('Быстрый старт', pool.slice().sort(function (a,b) { return b.homePick.speed - a.homePick.speed || bySeeds(a,b); }));
@@ -230,7 +256,14 @@
     // Lampa emits this event before mapping the JSON to its torrent cards.
     app.Listener.follow('request_secuses', function (event) {
         progress(event);
-        if (!event.params || typeof event.params.url !== 'string' || !Array.isArray(event.data)) return;
+        if (!event.params || typeof event.params.url !== 'string') return;
+        // A small video can be completely buffered below TorrServer's fixed target.
+        var stats = event.data;
+        if (stats && stats.torrent_size > 0 && stats.preload_size > stats.torrent_size &&
+            stats.preloaded_bytes >= stats.torrent_size && app.Torserver && atHome() &&
+            event.params.url.indexOf(app.Torserver.url() + '/stream/') === 0 &&
+            /&stat(?:&|$)/.test(event.params.url)) stats.preload_size = stats.torrent_size;
+        if (!Array.isArray(event.data)) return;
         if (!isSearchEndpoint(event.params.url) || app.Storage.field('parser_torrent_type') !== 'prowlarr') return;
         var base = event.params.url.split('?')[0].replace(/\/api\/v1\/search$/, '');
         event.data.forEach(function (row) {
@@ -541,11 +574,12 @@
                 !chosen.results.some(function (item) { return item.homePick.auto; }));
             var elapsed = Date.now() - started;
             var wait = pending && !more && (mightImprove || all) && elapsed < 5000;
-            var alternate = term + 1 < titles.length && (!chosen.audio || (history.favorite && mightImprove)) && elapsed < 6500;
-            // A slow source can continue filling the server cache after the menu opens.
-            if (params.homeQuick && (wait || alternate) && chosen.results.length) {
+            var emptyTop = params.homeQuick && !chosen.results.some(canOffer);
+            var alternate = term + 1 < titles.length && (!chosen.audio || emptyTop || (history.favorite && mightImprove)) && elapsed < 6500;
+            // Only cut the wait short if the menu can actually show a release.
+            if (job.timer) window.clearTimeout(job.timer);
+            if (params.homeQuick && (wait || alternate) && !emptyTop) {
                 if (elapsed >= 2600) return finish(response, history, chosen.audio, true);
-                if (job.timer) window.clearTimeout(job.timer);
                 job.timer = window.setTimeout(function () {
                     finish(response, history, chosen.audio, true);
                 }, 2600 - elapsed);
@@ -668,7 +702,7 @@
         items.push({ title: 'Все раздачи', subtitle: 'Любой язык, качество и число сидов', all: true });
         app.Select.show({
             title: missing ? 'Не найдена озвучка ' + display(favorite) :
-                !ctx.rows.length ? 'Подходящих раздач пока нет' : 'Выбор раздачи',
+                !ctx.rows.some(canOffer) ? 'Подходящих раздач пока нет' : 'Выбор раздачи',
             items: items, onBack: back,
             onSelect: function (choice) {
                 if (choice.voice) return chooseVoice(ctx);
