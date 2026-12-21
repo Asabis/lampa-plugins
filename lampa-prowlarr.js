@@ -315,9 +315,16 @@
         var foreign = /(?:eng(?:lish)?|ukr|jpn)[ ._-]+(?:audio|dub)|(?:audio|звук|аудио)\s*[:=]\s*(?:eng|англ|ukr|jpn)|\b(?:dub|mvo|dvo)\s*[(]?(?:ukr|eng)\b| - (?:ukrainian|english)$/;
         if (foreign.test(text) || /\b(?:eng(?:lish)?|ukr|jpn)[ ._-]+only\b/.test(text) || /(?:украинск|английск)[а-яё]* (?:дубляж|озвуч|звук)|(?:дубляж|озвучка)\s*[:=(]\s*(?:укр|англ)/.test(text)) return 0;
         if (/\b(?:lost[ ._-]?film|hdrezka(?: studio)?|newstudio|alexfilm|baibako|anilibria|anidub|jaskier|amedia|tvshows|kravec|le-production|red head sound)\b|кубик в кубе|амедиа|кравец|невафильм|студия банда|дублированн|многоголос(?:ый|ая)|двухголос(?:ый|ая)/.test(text)) return 2;
-        // An explicitly credited voice-over and Russian subtitles can coexist.
-        if (local && /\b(?:mvo|dvo|avo|dub)\s*\([^)]*(?:time media group|green tea)\b/i.test(text)) return 2;
-        if (subs.test(text)) return 0;
+        // RuTracker lists both audio and subs. A subtitle language alone says
+        // nothing about the sound, but must not hide a separate voice credit.
+        if (subs.test(text)) {
+            if (!local) return 0;
+            var audio = text.split(/\bsub\w*|субтитры|русск[а-яё]* суб/)[0];
+            if (/\b(?:dub|[mda]vo)\s*\(\s*rus(?:sian)?\b/.test(audio) ||
+                /\b(?:dub|[mda]vo)\s*\+\s*(?:\d+x\s*)?[mda]vo\b/.test(audio) ||
+                /\b[mda]vo\s*\(\s*(?:time media group\b|green tea\b|омикрон|сербин|живов|мобильное телевидение)/.test(audio)) return 2;
+            return 0;
+        }
         if (/\b(?:rus(?:sian)?\s*[+/,]\s*(?:eng|ukr|jpn)|(?:eng|ukr|jpn)\s*[+/,]\s*rus(?:sian)?)\b|\[\s*rus\s+eng\s*\]/.test(text)) return 2;
         // Russian trackers often abbreviate дублированный / многоголосый / двухголосый.
         if (local && (audioLabel(text) || /\bpvo\b|\|\s*(?:\d+x)?[пpаa](?=$|[ ,+|/-])/.test(text))) return 2;
