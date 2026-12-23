@@ -383,10 +383,10 @@
         if (!component || typeof component.sortResults !== 'function') return;
         var series = params.movie && params.movie.original_name;
         var nativeSort = component.sortResults;
-        var prepared = false;
+        var prepared;
         component.sortResults = function (mode) {
-            if (!prepared) {
-                prepared = true;
+            if (prepared !== data.Results) {
+                prepared = data.Results;
                 data.Results.forEach(function (item) {
                     if (!series) return;
                     var span = seasonRange(item.Title);
@@ -405,6 +405,7 @@
 
     app.Listener.follow('torrent', function (event) {
         if (event.type !== 'render' || !event.element || !event.item) return;
+        if (event.item[0] && event.element.homePick) event.item[0].homeRelease = releaseKey(event.element);
         var pick = event.element.homePick;
         var audio = event.element.homeAudio;
         var partial = event.element.homePartial;
@@ -554,7 +555,7 @@
         });
     }
 
-    function search(params, complete, error) {
+    function search(params, complete, error, auto) {
         var job = {};
         active.push(job);
         var all = !!params.homeAll || (!params.homeQuick && !params.homeRussian && app.Storage.field(audioSetting) === 'all');
@@ -571,47 +572,105 @@
             return withTitle(q, q.search.replace(/\sS\d+$/i, ''));
         });
         params.homeSeason = season;
-        var rows = [];
+        var batches = [], waiting = [];
         var term = 0;
         var started = Date.now();
         var firstError;
         var succeeded = false;
-        function finish(response, history, audio, pending) {
+        var page = params.activity && params.activity.component;
+        var liveMenu = params.homeQuick && !auto && app.Select && app.Select.hide && app.Select.opened;
+        var liveList = !params.homeQuick && page && page.reset && page.render && page.sortResults;
+        var view = {}, shown;
+
+        function present(response, history, audio, pending, moreComing) {
             if (job.stopped) return;
-            stopSearch(job);
+            if (!moreComing) stopSearch(job);
+            else if (job.loading) {
+                app.Loading.stop();
+                job.loading = false;
+            }
             if (!succeeded) return error(firstError || 'Поиск недоступен');
-            if (!audio && !params.homeQuick) {
+            if (!audio && !params.homeQuick && !moreComing) {
                 notify(response.Results.length ? 'Язык озвучки не подтверждён' :
                     'Нет раздач с русским звуком и сидами. В настройках парсера можно выбрать «Все раздачи».');
             }
-            var ctx = { params: params, history: history, rows: response.Results, pending: pending, audio: audio };
-            if (contexts) response.Results.forEach(function (item) { contexts.set(item, ctx); });
-            if (!all) prepareList(params, response);
-            else response.Results.sort(bySeeds);
-            complete(response, ctx);
+            if (all) response.Results.sort(bySeeds);
+            var signature = response.Results.map(function (r) { return releaseKey(r) + ':' + r.Seeders; }).join('|');
+            if (shown === signature) return;
+            // Lampa parses titles on delivery, but appends rows on every build.
+            var focus, pages = 1;
+            if (shown && liveList) {
+                var current = page.render().find('.torrent-item.focus')[0];
+                focus = current && current.homeRelease;
+                pages = page.next ? params.page || 1 : 1;
+                params.page = 1;
+                page.reset();
+            }
+            if (shown && liveMenu) app.Select.hide();
+            view.Results = response.Results;
+            if (!shown && !all) prepareList(params, view);
+            shown = signature;
+            var ctx = { params: params, history: history, rows: view.Results, pending: pending && !moreComing, audio: audio, job: job };
+            if (contexts) view.Results.forEach(function (item) { contexts.set(item, ctx); });
+            complete(view, ctx);
+            for (var i = 1; i < pages; i++) page.next();
+            if (focus) {
+                var node = page.render().find('.torrent-item').filter(function () { return this.homeRelease === focus; })[0];
+                if (node) app.Controller.collectionFocus(node, page.render());
+            }
         }
 
         function receive(items, pending, more) {
             if (job.stopped) return;
+            if (shown && liveMenu && (!app.Select.opened() || (job.node && job.node.isConnected === false))) return stopSearch(job);
+            if (shown && liveList) {
+                if (params.activity.is_started === false) return stopSearch(job);
+                // Rebuilding toggles the content controller. Leave open filters alone.
+                if (app.Controller.enabled && app.Controller.enabled().name !== 'content') {
+                    if (Date.now() - started > 20000) return stopSearch(job);
+                    job.timer = window.setTimeout(function () { receive(items, pending, more); }, 250);
+                    return;
+                }
+            }
             if (items) {
                 succeeded = true;
-                rows = rows.concat(items);
+                // more=1 returns a full snapshot for one title, not a delta.
+                batches[term] = items;
             }
-            var chosen = chooseResults(rows, params, all, season);
+            var chosen = chooseResults([].concat.apply([], batches), params, all, season);
             var response = { Results: chosen.results };
             var history = rankResults(response, params, chosen.audio);
             var mightImprove = !chosen.audio || (!all && (params.homeQuick || (season && history.favorite)) &&
                 !chosen.results.some(function (item) { return item.homePick.auto; }));
             var elapsed = Date.now() - started;
-            var wait = pending && !more && (mightImprove || all) && elapsed < 5000;
             var emptyTop = params.homeQuick && !chosen.results.some(canOffer);
-            var alternate = term + 1 < titles.length && (!chosen.audio || emptyTop || (history.favorite && mightImprove)) && elapsed < 6500;
+            var wait = pending && !more && (mightImprove || all) && elapsed < 5000;
+            var alternate = term + 1 < titles.length && !batches[term + 1] &&
+                (!chosen.audio || emptyTop || (history.favorite && mightImprove)) && elapsed < 6500;
+            // Autoplay and one-shot callers must still get exactly one completion.
+            if (liveList || liveMenu) {
+                if (pending > 0) waiting.push(term);
+                var nextTitle = alternate && !wait;
+                var again = nextTitle || (waiting.length > 0 && elapsed < 16000);
+                if (!again || (chosen.results.length && !emptyTop)) {
+                    present(response, history, chosen.audio, pending, again);
+                }
+                if (!again || job.stopped) return;
+                if (nextTitle) {
+                    term++;
+                    return request(false);
+                }
+                term = waiting.shift();
+                if (more) job.timer = window.setTimeout(function () { request(true); }, 250);
+                else request(true);
+                return;
+            }
             // Only cut the wait short if the menu can actually show a release.
             if (job.timer) window.clearTimeout(job.timer);
             if (params.homeQuick && (wait || alternate) && !emptyTop) {
-                if (elapsed >= 2600) return finish(response, history, chosen.audio, true);
+                if (elapsed >= 2600) return present(response, history, chosen.audio, true);
                 job.timer = window.setTimeout(function () {
-                    finish(response, history, chosen.audio, true);
+                    present(response, history, chosen.audio, true);
                 }, 2600 - elapsed);
             }
             if (wait) return request(true);
@@ -619,7 +678,7 @@
                 term++;
                 return request(false);
             }
-            finish(response, history, chosen.audio, pending);
+            present(response, history, chosen.audio, pending);
         }
         function disconnected() {
             if (job.stopped) return;
@@ -631,8 +690,9 @@
         }
         function fallback() {
             if (job.stopped) return;
+            if (shown) return stopSearch(job);
             unavailableUntil = Date.now() + 30000;
-            if (succeeded) return receive([], false, true);
+            if (succeeded) return receive(null, false, true);
             if (!atHome()) {
                 stopSearch(job);
                 return error('Домашний поиск недоступен');
@@ -645,6 +705,7 @@
             });
         }
         function request(more) {
+            if (job.stopped) return;
             if (!window.XMLHttpRequest || Date.now() < unavailableUntil) return fallback();
             var kind = params.from_search || params.global ? 'any' :
                 params.movie && params.movie.original_name ? 'tv' : 'movie';
@@ -735,11 +796,20 @@
         if (ctx.history.series) items.push({ title: 'Озвучка · ' + display(favorite || 'Авто'), voice: true });
         items.push({ title: 'Все с русским звуком', subtitle: ctx.pending ? 'Обновить список с остальных трекеров' : '' });
         items.push({ title: 'Все раздачи', subtitle: 'Любой язык, качество и число сидов', all: true });
+        function choiceKey(item) { return item.release ? releaseKey(item.release) : item.title; }
+        if (ctx.job.focus) items.forEach(function (item) {
+            if (choiceKey(item) === ctx.job.focus) item.selected = true;
+        });
         app.Select.show({
             title: missing ? 'Не найдена озвучка ' + display(favorite) :
                 !ctx.rows.some(canOffer) ? 'Подходящих раздач пока нет' : 'Выбор раздачи',
-            items: items, onBack: back,
+            items: items, onBack: function () { stopSearch(ctx.job); back(); },
+            onFocus: function (choice, node) {
+                ctx.job.node = node;
+                ctx.job.focus = choiceKey(choice);
+            },
             onSelect: function (choice) {
+                stopSearch(ctx.job);
                 if (choice.voice) return chooseVoice(ctx);
                 back();
                 if (choice.refresh) return quick(ctx.params.movie, ctx.params.homeSeason, false);
@@ -767,8 +837,120 @@
             var pick = data.Results.filter(function (row) { return row.homePick.auto; })[0];
             if (auto && pick) return play(pick, ctx, true);
             menu(ctx);
-        }, function () { back(); notify('Домашний поиск недоступен'); });
+        }, function () { back(); notify('Домашний поиск недоступен'); }, auto);
     }
+
+    // Start only for the selected file. The file list itself can contain extras.
+    var movieFiles, saving, refreshMovie;
+    function movieId(movie) {
+        if (!movie || movie.original_name || movie.number_of_seasons || movie.media_type === 'tv' ||
+            !/^[1-9]\d{0,14}$/.test(movie.id)) return '';
+        var source = movie.source || 'tmdb';
+        return /^(tmdb|cub|kp)$/.test(source) ? source + '-' + movie.id : '';
+    }
+
+    function movieRequest(id, body, done) {
+        var xhr = new window.XMLHttpRequest();
+        function unavailable() { done({ state: 'unavailable' }); }
+        xhr.onload = function () {
+            if (xhr.status !== 200) return unavailable();
+            var data;
+            try { data = JSON.parse(xhr.responseText); } catch (ignore) { return unavailable(); }
+            done(data);
+        };
+        xhr.onerror = xhr.ontimeout = unavailable;
+        try {
+            xhr.open(body ? 'POST' : 'GET', service + 'movies/' + id, true);
+            xhr.timeout = 6000;
+            xhr.setRequestHeader('X-Lampa-Search', '1');
+            xhr.send(body ? JSON.stringify(body) : null);
+        } catch (ignore) { unavailable(); }
+    }
+
+    function saveMovie(file) {
+        var id = movieId(file && file.card);
+        if (!id || !app.Torserver || !homeEndpoint(app.Torserver.url(), 8090) ||
+            !/^[a-f0-9]{40}$/.test(file.torrent_hash) || !file.id || file.episode ||
+            (saving && saving.file === file)) return;
+        var task = saving = { file: file, keep: true };
+        movieRequest(id, { hash: file.torrent_hash, index: Number(file.id) }, function (data) {
+            task.keep = data.state === 'saving';
+            if (data.state === 'space') notify('Недостаточно места для копии. Просмотр продолжится.');
+            else if (data.state === 'busy') notify('Уже сохраняется другая версия фильма');
+            else if (data.state === 'unavailable') notify('Сохранить фильм на сервере не удалось');
+            else if (data.state === 'saving') notify('Фильм сохраняется на сервере на сутки');
+            if (refreshMovie && refreshMovie.id === id) refreshMovie();
+        });
+    }
+
+    if (app.Torserver && app.Torserver.drop) {
+        var drop = app.Torserver.drop;
+        app.Torserver.drop = function (hash, success) {
+            // The server's reader must survive Back. TorrServer closes idle torrents.
+            if (saving && saving.keep && hash === saving.file.torrent_hash) {
+                if (success) success();
+                return;
+            }
+            return drop.apply(this, arguments);
+        };
+    }
+
+    function movieButton(movie, row, add) {
+        var id = movieId(movie);
+        if (!id || !row[0] || !app.Player || !window.XMLHttpRequest) return;
+        if (row[0].homeRefresh) {
+            refreshMovie = row[0].homeRefresh;
+            return;
+        }
+        var button, timer, request = 0;
+        function update(play) {
+            var current = ++request;
+            window.clearTimeout(timer);
+            movieRequest(id, null, function (data) {
+                if (current !== request || row[0].isConnected === false) return;
+                var ready = data.state === 'ready' && /^[a-z]+-\d+\.[a-f0-9]{32}\.[a-z0-9]+$/.test(data.file);
+                if (!ready && data.state !== 'saving') {
+                    if (button) button.remove();
+                    button = null;
+                    if (play || data.state === 'failed') notify('Копия фильма недоступна');
+                    return;
+                }
+                var label = ready ? 'С сервера' : 'Загрузка ' + Number(data.percent) + '%';
+                if (!button || !button[0].isConnected) {
+                    button = row.children('.home-saved').first();
+                    if (!button.length) {
+                        button = add(label, 'home-saved', '24', false, function () { update(true); });
+                        if (row.find('.focus').length && app.Controller.collectionAppend) app.Controller.collectionAppend(button);
+                    }
+                }
+                button.attr('aria-label', label).find('span').text(label);
+                if (!ready) {
+                    if (play) notify(label + ' · Можно закрыть карточку');
+                    timer = window.setTimeout(function () { update(false); }, 10000);
+                } else if (play) {
+                    var video = { url: service + 'media/' + data.file, title: movie.title, card: movie };
+                    if (app.Timeline && app.Timeline.link)
+                        video.timeline = app.Timeline.view(app.Utils.hash('saved-' + id), app.Timeline.link(movie));
+                    if (app.Favorite) app.Favorite.add('history', movie, 100);
+                    app.Player.play(video);
+                    app.Player.playlist([video]);
+                    app.Player.callback(back);
+                }
+            });
+        }
+        update.id = id;
+        refreshMovie = row[0].homeRefresh = update;
+        update(false);
+    }
+
+    app.Listener.follow('activity', function (e) {
+        if (e.type !== 'archive' || e.component !== 'full' || !e.object.activity) return;
+        var row = e.object.activity.render().find('.full-start-new__buttons, .full-start__buttons').not('.hide')[0];
+        if (row && row.homeRefresh) {
+            refreshMovie = row.homeRefresh;
+            refreshMovie(false);
+        }
+    });
 
     // TV layouts can move the native torrent action into a hidden source list.
     // Mount independent buttons on the visible row, with readable icons when collapsed.
@@ -778,7 +960,7 @@
         var row = body.find('.full-start-new__buttons, .full-start__buttons').not('.hide').first();
         if (!row.length) return;
         var anchor = row.children('.button--book').first();
-        function add(name, css, badge, auto) {
+        function add(name, css, badge, auto, action) {
             if (row.children('.' + css).length) return;
             var node = $('<div class="full-start__button selector ' + css + '" aria-label="' + name + '">' +
                 '<svg viewBox="0 0 32 32" width="32" height="32" fill="currentColor">' +
@@ -786,13 +968,16 @@
                 '<text x="16" y="22" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold">' +
                 badge + '</text></svg><span>' + name + '</span></div>');
             node.on('hover:enter', function (event, context) {
+                if (action) return action();
                 quick(movie, context && context.season, auto);
             });
             if (anchor.length) anchor.before(node);
             else row.append(node);
+            return node;
         }
         add('Смотреть · RU', 'home-watch', 'RU', true);
         add('Топ-5', 'home-top', '5', false);
+        movieButton(movie, row, add);
     }
 
     app.Listener.follow('full', function (e) {
@@ -862,6 +1047,7 @@
         app.Torrent.start = function (item) {
             clearWatch(watching);
             var ctx = contexts.get(item);
+            if (ctx) stopSearch(ctx.job);
             if (ctx && !ctx.params.homeUnfiltered && app.Torserver.url()) {
                 var studio = item.homePick.voices;
                 watching = { ctx: ctx, item: item, start: Date.now(), bytes: 0, bps: 0,
@@ -889,6 +1075,10 @@
             url.indexOf('?link=' + w.hash + '&') >= 0 && /&(preload|stat)\b/.test(url)) return w;
     }
     app.Listener.follow('request_before', function (e) {
+        var url = e.params && e.params.url;
+        if (movieFiles && typeof url === 'string' && url.indexOf('&preload') >= 0) {
+            saveMovie(movieFiles.filter(function (file) { return file.url === url; })[0]);
+        }
         var w = streamRequest(e);
         if (!w || w.done) return;
         if (e.params.url.indexOf('&preload') >= 0) {
@@ -911,6 +1101,9 @@
         }
     }
     app.Listener.follow('torrent_file', function (e) {
+        if (e.type === 'list_open') movieFiles = e.items;
+        if (e.type === 'onenter') saveMovie(e.element);
+        if (e.type === 'list_close') movieFiles = saving = null;
         var w = watching;
         if (!w) return;
         if (e.type === 'list_open') {
