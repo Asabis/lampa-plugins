@@ -1104,6 +1104,7 @@
         }
     }
     app.Listener.follow('torrent_file', function (e) {
+        if (e.type === 'list_close') cancelCheck();
         if (e.type === 'list_open') movieFiles = e.items;
         if (e.type === 'onenter') saveMovie(e.element);
         if (e.type === 'list_close') movieFiles = saving = null;
@@ -1133,14 +1134,22 @@
     });
     // Player.start also fires on playlist changes, including episodes opened
     // outside the quick search. Never substitute a stream from another source.
-    var session;
+    var session, pending, prepared;
+    function cancelCheck() {
+        var old = pending;
+        pending = prepared = null;
+        if (old) {
+            if (old.request) old.request.abort();
+            if (old.loading) app.Loading.stop();
+        }
+    }
     function endPlayback() {
+        cancelCheck();
         var old = session;
         session = null;
         if (old && old.request) old.request.abort();
     }
-    function beginPlayback(data) {
-        endPlayback();
+    function selectedFile(data) {
         if (!app.Torserver || !app.Torserver.url || !data || data.error || data.url_reserve) return;
         var base = app.Torserver.url();
         var url = String(data.url || '');
@@ -1148,7 +1157,65 @@
         if (!homeEndpoint(base, 8090) || url.indexOf(base + '/stream/') !== 0 ||
             !/^[a-f0-9]{40}$/.test(data.torrent_hash) || !(index > 0 && index <= 100000 && index % 1 === 0) ||
             url.indexOf('?link=' + data.torrent_hash + '&index=' + index + '&') < 0) return;
-        session = { data: data, url: url, index: index, position: 0, profile: profileKey() };
+        return { data: data, url: url, index: index, position: 0, profile: profileKey() };
+    }
+    function askServer(s, player, done) {
+        var xhr = s.request = new window.XMLHttpRequest();
+        var body = { hash: s.data.torrent_hash, index: s.index };
+        if (player) body.player = player;
+        function finish() {
+            if (xhr !== s.request) return;
+            s.request = null;
+            var result;
+            try { if (xhr.status === 200) result = JSON.parse(xhr.responseText); } catch (ignore) {}
+            var valid = result && (!player || result.mode === 'transcode') &&
+                typeof result.session === 'string' && /^[a-f0-9]{32}$/.test(result.session);
+            done(valid ? service + 'playback/' + result.session + '/index.m3u8' : '');
+        }
+        xhr.onload = xhr.onerror = xhr.ontimeout = finish;
+        try {
+            xhr.open('POST', service + 'playback', true);
+            xhr.timeout = player ? 6000 : 16000;
+            xhr.setRequestHeader('X-Lampa-Search', '1');
+            xhr.send(JSON.stringify(body));
+        } catch (ignore) { finish(); }
+    }
+    // Pause before Lampa creates a video element. Its ready listeners need
+    // the real element synchronously, including on an automatic episode change.
+    function checkPlayback(e) {
+        if (prepared && prepared.data === e.data && prepared.resuming) return;
+        endPlayback();
+        var s = selectedFile(e.data);
+        if (!s || typeof e.abort !== 'function' || !app.Player.play) return;
+        e.abort();
+        pending = s;
+        if (app.Loading && app.Loading.start && app.Loading.stop) {
+            s.loading = true;
+            app.Loading.start(function () {
+                if (pending !== s) return;
+                cancelCheck();
+                if (watching && watching.hash === s.data.torrent_hash) window.clearTimeout(watching.timer);
+                if (s.data.continue_play && app.Player.close) app.Player.close();
+            }, 'Проверяю совместимость с Samsung…');
+        }
+        var nativePlayer = app.Platform && app.Platform.is && app.Platform.is('tizen') && app.Storage.field &&
+            app.Storage.field('player') === 'tizen';
+        askServer(s, nativePlayer ? 'qn85a' : 'qn85a-web', function (url) {
+            if (pending !== s) return;
+            pending = null;
+            if (s.loading) app.Loading.stop();
+            if (s.data.url !== s.url || s.profile !== profileKey()) return;
+            prepared = s;
+            s.stream = url;
+            s.resuming = true;
+            try { app.Player.play(s.data); } finally { s.resuming = false; }
+        });
+    }
+    function beginPlayback(data) {
+        var s = prepared && prepared.data === data ? prepared : selectedFile(data);
+        endPlayback();
+        if (!s || s.url !== data.url || s.profile !== profileKey()) return;
+        session = s;
         if (watching && watching.hash === data.torrent_hash) {
             session.watch = watching;
             watching.tracks = null;
@@ -1167,38 +1234,42 @@
     function recover(s) {
         s.attempted = true;
         if (s.watch) window.clearTimeout(s.watch.timer);
-        var xhr = s.request = new window.XMLHttpRequest();
-        xhr.onerror = xhr.ontimeout = function () { giveUp(s); };
-        xhr.onload = function () {
-            if (!current(s) || s.stopped || xhr !== s.request) return;
-            s.request = null;
+        notify('Переключаю на совместимый поток с сервера…');
+        askServer(s, '', function (url) {
+            if (!current(s) || s.stopped) return;
+            if (!url) return giveUp(s);
             try {
-                var result = JSON.parse(xhr.responseText);
-                if (xhr.status !== 200 || !result || !/^[a-f0-9]{32}$/.test(result.session)) return giveUp(s);
                 s.switching = true;
                 app.PlayerVideo.destroy(true);
                 if (!current(s)) return;
                 s.switching = false;
                 s.compatible = true;
-                app.PlayerVideo.url(service + 'playback/' + result.session + '/index.m3u8', true);
+                app.PlayerVideo.url(url, true);
             } catch (ignore) { giveUp(s); }
-        };
-        try {
-            notify('Переключаю на совместимый поток с сервера…');
-            xhr.open('POST', service + 'playback', true);
-            xhr.timeout = 16000;
-            xhr.setRequestHeader('X-Lampa-Search', '1');
-            xhr.send(JSON.stringify({ hash: s.data.torrent_hash, index: s.index }));
-        } catch (ignore) { giveUp(s); }
+        });
     }
     if (app.Player && app.Player.listener && app.Player.playdata && app.PlayerVideo &&
         app.PlayerVideo.listener && app.PlayerVideo.url && app.PlayerVideo.destroy && window.XMLHttpRequest &&
         ((app.Platform && app.Platform.is && app.Platform.is('tizen')) ||
             /\bTizen\b/i.test(window.navigator && window.navigator.userAgent))) {
+        app.Player.listener.follow('create', checkPlayback);
         app.Player.listener.follow('start', beginPlayback);
         app.Player.listener.follow('destroy', endPlayback);
+        // Keep the original URL in Lampa's playlist, history and torrent controls.
+        var openVideo = app.PlayerVideo.url;
+        app.PlayerVideo.url = function (url) {
+            var s = session;
+            if (s && s.stream && current(s) && (url === s.url || url === s.url.replace('&preload', '&play'))) {
+                s.compatible = true;
+                s.original = url;
+                var stream = s.stream;
+                s.stream = '';
+                return openVideo.call(this, stream, true);
+            }
+            return openVideo.apply(this, arguments);
+        };
         app.PlayerVideo.listener.follow('destroy', function () {
-            if (session && !session.switching) endPlayback();
+            if (pending || (session && !session.switching)) endPlayback();
         });
         app.PlayerVideo.listener.follow('loadeddata', function () {
             var s = session;
@@ -1231,7 +1302,10 @@
         });
         video.follow('timeupdate', function (e) {
             if (session && session.stopped) return;
-            if (session && !session.attempted && e.current > 0 && isFinite(e.current)) session.position = e.current;
+            if (session && !session.attempted && e.current > 0 && isFinite(e.current)) {
+                session.position = e.current;
+                session.original = '';
+            }
             var w = watching;
             if (!w || !w.entered || w.done || !(e.current > 0)) return;
             w.done = true;
@@ -1248,10 +1322,24 @@
             if (!e || !e.fatal) return;
             var s = session;
             if (s && current(s)) {
+                if (s.switching || s.stopped) return;
+                if (s.compatible && s.original) {
+                    // A preflight decision is advisory. If HLS never started, try the source once.
+                    var original = s.original;
+                    s.original = '';
+                    s.attempted = s.switching = true;
+                    try {
+                        app.PlayerVideo.destroy(true);
+                        if (!current(s)) return;
+                        s.switching = s.compatible = false;
+                        return openVideo.call(app.PlayerVideo, original, true);
+                    } catch (ignore) { return giveUp(s); }
+                }
                 if (s.compatible) return giveUp(s);
-                if (s.attempted) return;
+                if (s.attempted) return s.request ? undefined : giveUp(s);
                 var media = app.PlayerVideo.video && app.PlayerVideo.video();
                 if ((media && media.error && media.error.code === 3) ||
+                    /PLAYER_ERROR_NOT_SUPPORTED_(FILE|FORMAT)\b/.test(e.error || '') ||
                     (app.Lang && e.error === app.Lang.translate('player_error_one'))) return recover(s);
             }
             if (watching && watching.entered) failed(watching);
