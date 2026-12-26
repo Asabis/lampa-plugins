@@ -747,9 +747,12 @@
         return String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
-    function describe(item) {
+    function describe(item, label) {
         var pick = item.homePick;
-        return [item.homeAudio, pick.pixels ? pick.pixels + 'p' : '', item.Tracker, item.Seeders + ' сид.',
+        // Search reports the whole release. Individual sizes arrive in the file picker.
+        var bytes = Number(item.Size);
+        var size = bytes > 0 && isFinite(bytes) ? copySize(bytes).replace(' ', '\u00a0') : 'Размер неизвестен';
+        return [size, label, item.homeAudio, pick.pixels ? pick.pixels + 'p' : '', item.Tracker, item.Seeders + ' сид.',
             pick.risk.join(', '), item.homePartial].filter(Boolean).map(display).join(' · ');
     }
     function play(item, ctx, instant) {
@@ -789,7 +792,7 @@
         var favorite = ctx.history.favorite;
         var missing = favorite && !ctx.rows.some(function (r) { return r.homePick.preferred && r.homePick.safe; });
         var items = bestFive(ctx.rows).map(function (r) {
-            return { title: r.homePick.label + ' · ' + describe(r), subtitle: display(r.Title), release: r };
+            return { title: describe(r, r.homePick.label), subtitle: display(r.Title), release: r };
         });
         if (ctx.pending) items.push({ title: 'Обновить Топ-5', refresh: true });
         if (ctx.history.series) items.push({ title: 'Озвучка · ' + display(favorite || 'Авто'), voice: true });
