@@ -37,6 +37,50 @@
             (app.Torserver && app.Torserver.url && homeEndpoint(app.Torserver.url(), 8090)));
     }
 
+    // The local page paints before the core loads. An installed plugin can
+    // only take over a welcome screen that is still visible when it runs.
+    function welcomeScreen() {
+        if (typeof document === 'undefined' || !document.querySelector || window.appready || window.show_app) return;
+        var welcome = document.querySelector('.welcome');
+        if (!welcome) return;
+        if (!standalone) {
+            if (!homeButtons() || app.Storage.field('asabis_style') === 'stock') return;
+            welcome.innerHTML = "<style>\nbody .welcome.as-welcome{position:fixed;left:0;right:0;top:0;bottom:0;z-index:102;background:#070a10;color:#fff;overflow:hidden;text-align:center;font:500 1.4vw/1.35 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif}\n.as-welcome .as-sky{position:absolute;left:0;top:0;width:100%;height:100%}\n.as-welcome .as-wordmark{display:flex;align-items:center;justify-content:center;position:absolute;top:43.5%;left:0;right:0;transform:translateY(-50%);font:800 5.1vw/1 Arial,sans-serif;letter-spacing:.155em;padding-left:.155em;text-shadow:0 .25em .7em #070a1055}\n.as-welcome .as-wordmark svg{width:7.1vw;height:6.14vw;margin-right:1.55vw;display:block}\n.as-welcome .as-boot-info{position:absolute;top:78.5%;left:0;right:0}\n.as-welcome .as-rail{width:17vw;height:.25vw;min-height:2px;border-radius:4px;overflow:hidden;background:rgba(255,255,255,.16);margin:0 auto 1.5vw}\n.as-welcome .as-rail:before{content:\"\";display:block;width:45%;height:100%;border-radius:4px;background:linear-gradient(90deg,#ff5432,#ffba74);animation:as-travel 1.5s ease-in-out infinite alternate}\n@keyframes as-travel{from{transform:translateX(0)}to{transform:translateX(123%)}}\n@media(prefers-reduced-motion:reduce){.as-welcome .as-rail:before{animation:none;width:100%}}\n.as-welcome .as-phase{color:#d8dfeb;letter-spacing:.01em}\n.as-welcome .as-fail,.as-welcome.as-boot-error .as-phase,.as-welcome.as-boot-error .as-rail,.lp-step,.lp-status{display:none}\n.as-welcome.as-boot-error .as-fail{display:block}\n.as-welcome.as-boot-error .as-boot-info{top:72%}\n.as-welcome .as-retry{display:inline-block;background:#ff6538;color:#fff;text-decoration:none;border-radius:3em;font-weight:650;margin-top:1.4vw;padding:.65em 1.7em}\n.as-welcome .as-retry:focus{outline:0;box-shadow:0 0 0 .22vw #070a10,0 0 0 .4vw #fff}\n</style>\n<svg class=\"as-sky\" viewBox=\"0 0 1600 900\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\">\n  <defs>\n    <linearGradient id=\"ab-night\" x2=\"0\" y2=\"1\"><stop stop-color=\"#070b15\"/><stop offset=\".44\" stop-color=\"#152339\"/><stop offset=\".67\" stop-color=\"#42506a\"/><stop offset=\"1\" stop-color=\"#080c14\"/></linearGradient>\n    <radialGradient id=\"ab-light\"><stop stop-color=\"#ffd79b\"/><stop offset=\".12\" stop-color=\"#ff945e\"/><stop offset=\".34\" stop-color=\"#df6247\" stop-opacity=\".75\"/><stop offset=\".7\" stop-color=\"#a44d57\" stop-opacity=\".32\"/><stop offset=\"1\" stop-color=\"#833d59\" stop-opacity=\"0\"/></radialGradient>\n    <linearGradient id=\"ab-lake\" x2=\"0\" y2=\"1\"><stop stop-color=\"#182335\"/><stop offset=\".47\" stop-color=\"#0a111c\"/><stop offset=\"1\" stop-color=\"#06090f\"/></linearGradient>\n    <linearGradient id=\"ab-ember\"><stop stop-color=\"#fc885d\" stop-opacity=\"0\"/><stop offset=\".5\" stop-color=\"#ffba78\"/><stop offset=\"1\" stop-color=\"#ff7449\" stop-opacity=\"0\"/></linearGradient>\n  </defs>\n  <path fill=\"url(#ab-night)\" d=\"M0 0h1600v900H0z\"/>\n  <ellipse cx=\"800\" cy=\"610\" rx=\"830\" ry=\"332\" fill=\"url(#ab-light)\"/>\n  <g fill=\"#e1edff\" opacity=\".55\">\n    <circle cx=\"390\" cy=\"192\" r=\"1.3\"/><circle cx=\"281\" cy=\"346\" r=\".9\"/><circle cx=\"577\" cy=\"98\" r=\"1\"/>\n    <circle cx=\"993\" cy=\"216\" r=\".9\"/><circle cx=\"1290\" cy=\"182\" r=\"1.4\"/><circle cx=\"1134\" cy=\"289\" r=\"1\"/>\n    <circle cx=\"725\" cy=\"267\" r=\"1.1\"/><circle cx=\"1478\" cy=\"320\" r=\".9\"/><circle cx=\"1077\" cy=\"86\" r=\".9\"/>\n    <circle cx=\"188\" cy=\"197\" r=\"1\"/><circle cx=\"525\" cy=\"282\" r=\".8\"/><circle cx=\"799\" cy=\"152\" r=\".9\"/>\n  </g>\n  <path fill=\"#40394d\" opacity=\".58\" d=\"M0 477 238 488 328 523 380 520 509 558 570 551 680 584 713 582 780 609 888 586 913 588 1010 559 1060 562 1164 533 1206 538 1360 480 1600 439V627H0Z\"/>\n  <path fill=\"#252839\" d=\"M0 410 114 429 212 472 262 469 376 524 451 540 497 565 557 572 662 602 760 612 847 611 965 591 1071 582 1193 539 1278 529 1389 473 1488 460 1600 408V626H0Z\"/>\n  <path fill=\"url(#ab-lake)\" d=\"M0 612h1600v288H0z\"/>\n  <path fill=\"url(#ab-ember)\" d=\"M523 611h554v3H523zM663 619h240v1H663zM727 625h197v1H727zM704 637h129v1H704z\" opacity=\".6\"/>\n  <path fill=\"#0b121e\" d=\"M0 445 88 481 194 497 311 557 387 569 448 590 540 604 637 622 251 639 0 644ZM1600 453 1507 463 1388 514 1318 521 1198 580 1132 590 1014 616 961 620 1119 627 1600 652Z\"/>\n  <path fill=\"#070c14\" d=\"M0 537 113 558 194 592 315 617 411 644 476 651 0 685ZM1600 526 1458 588 1392 590 1289 622 1220 633 1100 650 1600 694Z\"/>\n</svg>\n<div class=\"as-wordmark\">\n  <svg viewBox=\"0 0 40 34\" aria-hidden=\"true\">\n    <defs><linearGradient id=\"ab-flame\" x2=\"0.4\" y2=\"1\"><stop stop-color=\"#ffb05f\"/><stop offset=\".65\" stop-color=\"#ff7040\"/><stop offset=\"1\" stop-color=\"#ff4f2e\"/></linearGradient></defs>\n    <path fill=\"url(#ab-flame)\" d=\"M1 32 17.4 3q2.6-4.6 5.2 0L39 32h-9.6L20 14.8 10.6 32Z\"/>\n    <path fill=\"#ff6538\" d=\"M15.2 32H24.8L20 23Z\"/>\n  </svg>ASABIS\n</div>\n<div class=\"as-boot-info\" role=\"status\">\n  <div class=\"as-rail\"></div>\n  <div class=\"as-phase\">Открываем кинотеатр…</div>\n  <div class=\"as-fail\">Не удалось запустить Asabis. Проверьте подключение к серверу.<br><a class=\"as-retry\" href=\"\">Повторить</a></div>\n</div>";
+            welcome.classList.add('as-welcome');
+        }
+        var label = welcome.querySelector('.as-phase');
+        if (!label) return;
+        var status = document.querySelector('.lp-status'), observer;
+        var phases = {
+            'Loading language': 'Загружаем язык…',
+            'Open cache database': 'Открываем медиатеку…',
+            'Storage load reserve': 'Читаем настройки…',
+            'Mirrors initialization': 'Подключаемся к каталогу…',
+            'Proxy initialization': 'Настраиваем подключение…',
+            'Account initialization': 'Загружаем профиль…',
+            'Loading plugins': 'Открываем кинотеатр…'
+        };
+        function update() {
+            var title = phases[status.textContent];
+            if (title) label.textContent = title;
+        }
+        if (status && window.MutationObserver) {
+            observer = new window.MutationObserver(update);
+            observer.observe(status, {childList:true});
+            update();
+        }
+        var slow = window.setTimeout(function () {
+            label.textContent = 'Запуск занимает больше времени. Ждём ответа…';
+        }, 8000);
+        app.Listener.follow('app', function (e) {
+            if (e.type !== 'ready') return;
+            if (observer) observer.disconnect();
+            window.clearTimeout(slow);
+            label.textContent = 'Открываем кинотеатр…';
+        });
+    }
+    welcomeScreen();
+
     function setting(name, title, values, description) {
         if (!app.SettingsApi || !app.SettingsApi.addParam) return;
         app.SettingsApi.addParam({
@@ -769,7 +813,9 @@
                 if (choice.voice) return chooseVoice(ctx);
                 back();
                 if (choice.refresh) return quick(ctx.params.movie, ctx.params.homeSeason, false, ctx.params.homeDownload, ctx.params.homeEpisode);
-                if (choice.release) return play(choice.release, ctx, true);
+                // "Watch" can still ask for a release. Only an explicit Top 5
+                // movie selection should wait on a single file for Download.
+                if (choice.release) return play(choice.release, ctx, ctx.watch || !movieId(ctx.params.movie));
                 manual(ctx, !!choice.all);
             }
         });
@@ -795,6 +841,7 @@
             params.title = 'Скачать на сервер';
         }
         search(params, function (data, ctx) {
+            ctx.watch = !!auto;
             var pick = data.Results.filter(function (row) { return row.homePick.auto; })[0];
             if (auto && pick) return play(pick, ctx, true);
             menu(ctx);
@@ -802,9 +849,9 @@
     }
 
     // Start only for the selected file. The file list itself can contain extras.
-    var movieFiles, saving, refreshMovie, downloadCard;
+    var movieFiles, saving, refreshMovie, downloadCard, pickerUI;
     function movieId(movie) {
-        if (!movie || movie.original_name || movie.number_of_seasons || movie.media_type === 'tv' ||
+        if (!movie || movie.original_name || movie.number_of_seasons || movie.first_air_date || movie.media_type === 'tv' ||
             !/^[1-9]\d{0,14}$/.test(movie.id)) return '';
         var source = movie.source || 'tmdb';
         return /^(tmdb|cub|kp)$/.test(source) ? source + '-' + movie.id : '';
@@ -832,10 +879,24 @@
         } catch (ignore) { unavailable(); }
     }
 
+    // Lampa also puts a leading number from a movie filename into episode.
+    // Only explicit picks may accept such a number without a series/season.
+    function movieFile(file) {
+        return file && movieId(file.card) && !(file.episode && file.season);
+    }
+    function fileTitle(e, prefix) {
+        if (e.items[0] !== e.element || !app.Modal || !app.Modal.title) return;
+        var movie = e.element.card, name = String(movie.title || movie.original_title || '');
+        if (name.length > 38) name = name.slice(0, 37) + '…';
+        window.setTimeout(function () {
+            if (movieFiles === e.items && app.Controller.enabled().name === 'modal')
+                app.Modal.title(name ? prefix + ' · ' + name : prefix);
+        }, 0);
+    }
     function saveMovie(file, done) {
         var id = movieId(file && file.card);
-        if (!id || !app.Torserver || !homeEndpoint(app.Torserver.url(), 8090) ||
-            !/^[a-f0-9]{40}$/.test(file.torrent_hash) || !file.id || file.episode) {
+        if (!movieFile(file) || !app.Torserver || !homeEndpoint(app.Torserver.url(), 8090) ||
+            !/^[a-f0-9]{40}$/.test(file.torrent_hash) || !file.id || (!done && file.episode)) {
             if (done) done({state:'unavailable'});
             return;
         }
@@ -850,6 +911,45 @@
             else if (data.state === 'ready' && done) notify('Фильм уже загружен');
             if (refreshMovie && refreshMovie.id === id) refreshMovie();
             if (done) done(data);
+        });
+    }
+
+    // Keep the original file selector, playlist and OK action intact. Its
+    // sibling is a second focus target in Lampa's own modal controller.
+    function fileDownload(e) {
+        var file = e.element, owner = profileKey(), busy = false;
+        if (!pickerUI || !pickerUI.allowed() || !movieFile(file) ||
+            !selectedFile(file) || !e.item.wrap || !app.Controller.back) return;
+        fileTitle(e, 'Файлы');
+        if (e.items.length === 1 && !(watching && watching.ctx.instant) &&
+            app.Keypad && app.Keypad.listener && app.Keypad.listener.send) {
+            // The core schedules single-file autoplay just after rendering.
+            window.setTimeout(function () {
+                if (movieFiles === e.items) app.Keypad.listener.send('keydown', {code:0});
+            }, 0);
+        }
+        function save() {
+            if (busy || movieFiles !== e.items || owner !== profileKey() || !pickerUI.allowed() ||
+                app.Controller.enabled().name !== 'modal') return;
+            busy = true;
+            button.find('span').text('Сохраняю…');
+            saveMovie(file, function (result) {
+                if (movieFiles !== e.items || owner !== profileKey()) return;
+                busy = false;
+                var accepted = result.state === 'saving' || result.state === 'ready';
+                button.find('span').text(accepted ? 'В загрузках' : 'Повторить');
+                if (accepted && app.Controller.enabled().name === 'modal') app.Controller.back();
+            });
+        }
+        e.item.wrap('<div class="as-file-line"></div>').after(
+            '<div class="selector as-file-save" role="button" aria-label="Скачать на сервер">' +
+            pickerUI.icon + '<span>Скачать</span></div>');
+        var button = e.item.next();
+        button.on('hover:enter', save);
+        e.item.data('asabisSave', function () {
+            if (movieFiles !== e.items || owner !== profileKey()) return;
+            app.Controller.toggle('modal');
+            save();
         });
     }
 
@@ -1165,6 +1265,11 @@
     app.Listener.follow('torrent_file', function (e) {
         if (e.type === 'list_close') cancelCheck();
         if (e.type === 'list_open') movieFiles = e.items;
+        if (!downloadCard && movieFiles === e.items && e.type === 'render') fileDownload(e);
+        if (e.type === 'onlong' && e.menu && e.item && e.item.data) {
+            var action = e.item.data('asabisSave');
+            if (typeof action === 'function') e.menu.unshift({title:'Скачать на сервер', subtitle:'Сохранить этот файл на 24 часа', onSelect:action});
+        }
         if (downloadCard && e.type === 'render' && movieFiles === e.items && e.item.off &&
             movieId(e.element.card) === downloadCard) {
             // Replace the file action only in the dedicated download picker.
@@ -1172,15 +1277,13 @@
             var card = downloadCard, files = movieFiles;
             var pick = function () {
                 if (movieFiles !== files || downloadCard !== card || app.Controller.enabled().name !== 'modal') return;
-                if (e.element.episode) return notify('Выберите файл фильма');
+                if (!movieFile(e.element)) return notify('Выберите файл фильма');
                 saveMovie(e.element, function () {});
                 app.Controller.back();
             };
             e.item.off('hover:enter hover:long').on('hover:enter hover:long', pick);
             if (files.length === 1) window.setTimeout(pick, 100);
-            else if (files[0] === e.element && app.Modal && app.Modal.title) window.setTimeout(function () {
-                if (movieFiles === files && downloadCard === card) app.Modal.title('Скачать на сервер · Выберите файл');
-            }, 0);
+            else fileTitle(e, 'Скачать на сервер');
             return;
         }
         // The bundled Lampa preload closes the file picker overlay after 30 s
@@ -1193,7 +1296,12 @@
             buffers.set(e.element, e.element.url);
             e.element.url = e.element.url.replace(/&preload$/, '&play');
         }
-        if (e.type === 'onenter') saveMovie(e.element);
+        if (e.type === 'onenter') {
+            // Samsung is still waiting for its first bytes here. A full copy
+            // would create a second TorrServer reader during startup.
+            if (pending && pending.data === e.element) pending.saveOnPlay = !!movieFile(e.element);
+            else saveMovie(e.element);
+        }
         if (e.type === 'list_close') movieFiles = saving = downloadCard = null;
         var w = watching;
         if (!w) return;
@@ -1220,7 +1328,9 @@
             }
         } else if (e.type === 'render' && w.items === e.items && w.ctx.instant && e.items.length === 1) {
             window.setTimeout(function () {
-                if (watching === w && !w.buffer && !w.entered && !w.failed) e.item.trigger('hover:enter');
+                if (watching === w && movieFiles === e.items && profileKey() === w.ctx.history.profile &&
+                    app.Controller.enabled().name === 'modal' && !w.buffer && !w.entered && !w.failed)
+                    e.item.trigger('hover:enter');
             }, 60);
         }
         if (e.type === 'onenter' && w.items === e.items) {
@@ -1251,6 +1361,7 @@
         cancelCheck();
         var old = session;
         session = null;
+        if (old) window.clearTimeout(old.startTimer);
         if (old && old.request) old.request.abort();
     }
     function validCopy(id, name) {
@@ -1294,7 +1405,7 @@
         } catch (ignore) { finish(); }
     }
     function warmFile(s, url, next) {
-        var changed = Date.now(), bytes = 0, first = true;
+        var changed = Date.now(), bytes = 0, first = true, errors = 0;
         function currentFile() {
             if (pending !== s) return false;
             if (s.data.url === s.url && s.profile === profileKey()) return true;
@@ -1307,10 +1418,20 @@
             function received() {
                 if (!currentFile() || xhr !== s.request) return;
                 s.request = null;
-                var res = {};
-                try { if (xhr.status === 200) res = JSON.parse(xhr.responseText) || {}; } catch (ignore) {}
+                var res;
+                try { if (xhr.status === 200) res = JSON.parse(xhr.responseText); } catch (ignore) {}
+                // A failed preload is not a slow torrent. Retry the same URL
+                // once, then let the server probe and the player open it.
+                if (!res || typeof res !== 'object') {
+                    if (++errors >= 2 || xhr.status === 403 || xhr.status === 401) return next();
+                    s.poll = window.setTimeout(update, 1000);
+                    return;
+                }
+                first = false;
+                errors = 0;
                 var value = Number(res.preloaded_bytes) || 0, goal = Number(res.preload_size) || 0;
                 if (goal > 0 && res.torrent_size > 0) goal = Math.min(goal, Number(res.torrent_size));
+                if (goal > 0 && s.data.length > 0) goal = Math.min(goal, Number(s.data.length));
                 if (value > bytes) { bytes = value; changed = Date.now(); }
                 if (watching && watching.hash === s.data.torrent_hash) {
                     watching.bytes = bytes;
@@ -1340,7 +1461,6 @@
             xhr.onload = xhr.ontimeout = xhr.onerror = received;
             try {
                 xhr.open('GET', first ? url : url.replace(/&preload$/, '&stat'), true);
-                first = false;
                 xhr.timeout = 4500;
                 xhr.send();
             } catch (ignore) { received(); }
@@ -1377,9 +1497,10 @@
     function preflight(s) {
         if (pending !== s) return;
         if (s.loading && app.Loading.setText) app.Loading.setText('Проверяю совместимость с Samsung…');
-        var nativePlayer = app.Platform && app.Platform.is && app.Platform.is('tizen') && app.Storage.field &&
+        s.tizen = app.Platform && app.Platform.is && app.Platform.is('tizen') && app.Storage.field &&
             app.Storage.field('player') === 'tizen';
-        askServer(s, nativePlayer ? 'qn85a' : 'qn85a-web', function (url) {
+        s.web = s.tizen && !(window.webapis && window.webapis.avplay);
+        askServer(s, s.tizen && !s.web ? 'qn85a' : 'qn85a-web', function (url) {
             if (pending !== s) return;
             pending = null;
             if (s.loading) app.Loading.stop();
@@ -1407,25 +1528,57 @@
     function giveUp(s) {
         if (!current(s) || s.stopped) return;
         s.stopped = true;
+        window.clearTimeout(s.startTimer);
         if (s.watch && watching === s.watch) failed(s.watch, true);
         else notify('Совместимый поток недоступен. Выберите другую раздачу.');
     }
-    function recover(s) {
+    // The Tizen core chooses the engine synchronously inside PlayerVideo.url.
+    // Scope the choice to this one open, without writing the user's preferences.
+    function openWeb(s, url) {
+        if (!s.compatible && !s.attempted && !s.saved) {
+            s.startTimer = window.setTimeout(function () {
+                if (current(s) && !s.stopped && !s.attempted) recover(s);
+            }, 15000);
+        }
+        var field = app.Storage.field;
+        app.Storage.field = function (key) {
+            return key === 'player' ? 'inner' : field.apply(this, arguments);
+        };
+        try { return openVideo.call(app.PlayerVideo, url, true); }
+        finally { app.Storage.field = field; }
+    }
+    function switchStream(s, url) {
+        if (!current(s) || s.switching || s.stopped) return;
+        try {
+            s.switching = true;
+            app.PlayerVideo.destroy(true);
+            if (!current(s)) return;
+            s.switching = false;
+            s.restored = false;
+            if (s.web) return openWeb(s, url);
+            return openVideo.call(app.PlayerVideo, url, true);
+        } catch (ignore) { giveUp(s); }
+        finally { s.switching = false; }
+    }
+    function recover(s, fallback) {
+        window.clearTimeout(s.startTimer);
         s.attempted = true;
         if (s.watch) window.clearTimeout(s.watch.timer);
         notify('Переключаю на совместимый поток с сервера…');
         askServer(s, '', function (url) {
             if (!current(s) || s.stopped) return;
-            if (!url) return giveUp(s);
-            try {
-                s.switching = true;
-                app.PlayerVideo.destroy(true);
-                if (!current(s)) return;
-                s.switching = false;
-                s.compatible = true;
-                app.PlayerVideo.url(url, true);
-            } catch (ignore) { giveUp(s); }
+            if (!url) return fallback ? switchStream(s, fallback) : giveUp(s);
+            s.compatible = true;
+            switchStream(s, url);
         });
+    }
+    function useBrowser(s, rejected) {
+        if (!current(s) || s.stopped || s.web || s.switching) return;
+        window.clearTimeout(s.startTimer);
+        s.web = true;
+        if (rejected && !s.compatible) return recover(s, s.source);
+        notify('Открываю видео во встроенном плеере…');
+        return switchStream(s, s.source);
     }
     var samsung = (app.Platform && app.Platform.is && app.Platform.is('tizen')) ||
         /\bTizen\b/i.test(window.navigator && window.navigator.userAgent);
@@ -1441,21 +1594,37 @@
         var openVideo = app.PlayerVideo.url;
         app.PlayerVideo.url = function (url) {
             var s = session;
-            if (s && s.stream && current(s) && (url === s.url || url === s.url.replace('&preload', '&play'))) {
+            if (!s || !current(s) || (url !== s.url && url !== s.url.replace('&preload', '&play')))
+                return openVideo.apply(this, arguments);
+            if (s.stream) {
                 s.compatible = true;
                 s.original = url;
-                var stream = s.stream;
+                url = s.stream;
                 s.stream = '';
-                return openVideo.call(this, stream, true);
             }
-            return openVideo.apply(this, arguments);
+            if (!s.tizen) return s.compatible ? openVideo.call(this, url, true) : openVideo.apply(this, arguments);
+            s.source = url;
+            if (s.web) return openWeb(s, url);
+            // AVPlay can throw before Lampa mounts the player. Its async
+            // prepare errors arrive on the object without setting video.error.
+            s.startTimer = window.setTimeout(function () { useBrowser(s, false); }, 15000);
+            try {
+                var result = openVideo.call(this, url, true);
+                var media = app.PlayerVideo.video && app.PlayerVideo.video();
+                if (media && media.addEventListener) media.addEventListener('error', function () {
+                    if (app.PlayerVideo.video() === media) useBrowser(s, true);
+                });
+                return result;
+            } catch (ignore) { return useBrowser(s, false); }
         };
         app.PlayerVideo.listener.follow('destroy', function () {
             if (pending || (session && !session.switching)) endPlayback();
         });
         app.PlayerVideo.listener.follow('loadeddata', function () {
             var s = session;
-            if (!s || !s.compatible || s.restored || s.stopped || !current(s)) return;
+            if (!s || s.stopped || !current(s)) return;
+            window.clearTimeout(s.startTimer);
+            if ((!s.compatible && !s.web) || s.restored) return;
             s.restored = true;
             if (s.position > 0 && app.PlayerVideo.to) app.PlayerVideo.to(s.position);
         });
@@ -1484,7 +1653,12 @@
         });
         video.follow('timeupdate', function (e) {
             if (session && session.stopped) return;
+            if (session && session.saveOnPlay && e.current > 0 && isFinite(e.current) && current(session)) {
+                session.saveOnPlay = false;
+                saveMovie(session.data);
+            }
             if (session && !session.attempted && e.current > 0 && isFinite(e.current)) {
+                window.clearTimeout(session.startTimer);
                 session.position = e.current;
                 session.original = '';
             }
@@ -1505,22 +1679,19 @@
             var s = session;
             if (s && current(s)) {
                 if (s.switching || s.stopped) return;
+                if (s.tizen && !s.web) return useBrowser(s, true);
                 if (s.compatible && s.original) {
                     // A preflight decision is advisory. If HLS never started, try the source once.
                     var original = s.original;
                     s.original = '';
-                    s.attempted = s.switching = true;
-                    try {
-                        app.PlayerVideo.destroy(true);
-                        if (!current(s)) return;
-                        s.switching = s.compatible = false;
-                        return openVideo.call(app.PlayerVideo, original, true);
-                    } catch (ignore) { return giveUp(s); }
+                    s.attempted = true;
+                    s.compatible = false;
+                    return switchStream(s, original);
                 }
                 if (s.compatible) return giveUp(s);
                 if (s.attempted) return s.request ? undefined : giveUp(s);
                 var media = app.PlayerVideo.video && app.PlayerVideo.video();
-                if ((media && media.error && (media.error.code === 3 || media.error.code === 4)) ||
+                if ((samsung && !s.saved) || (media && media.error && (media.error.code === 3 || media.error.code === 4)) ||
                     /PLAYER_ERROR_(?:NOT_SUPPORTED_(?:FILE|FORMAT|CODEC)|INVALID_CODEC|DECODE_FAILED)\b/.test(e.error || '') ||
                     (app.Lang && e.error === app.Lang.translate('player_error_one'))) return recover(s);
             }
@@ -1548,6 +1719,7 @@
     if (typeof document !== 'undefined' && app.Component && app.Activity && app.Controller) {
         installCinema(app, {
             standalone: standalone, available: homeButtons, movieId: movieId, quick: quick, bytes: copySize,
+            filePicker: function (ui) { pickerUI = ui; },
             homeDownloads: homeApp + '/?asabis=downloads',
             status: function (id, done) { movieRequest(id, null, done); },
             watch: watchCopy, change: changeCopy
@@ -2673,8 +2845,9 @@ function installCinema(app, api) {
         ctl.toggle('asabis_side');
     }
     var style = document.createElement('style');
-    style.textContent = "/* One TV viewport, kept below Lampa's own menus, player and system dialogs. */ .as-cinema{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;z-index:16;background:#070a10;color:#f8f9fb;text-align:left;font:500 1.45vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif;letter-spacing:normal;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;box-sizing:border-box} .as-cinema[hidden],.menu--open .as-cinema,.settings--open .as-cinema,.search--open .as-cinema{display:none!important} .as-cinema *{box-sizing:border-box} .as-cinema h1,.as-cinema h2{padding:0;margin:0;font:inherit;color:inherit} .as-cinema button{display:flex;position:relative;align-items:center;justify-content:center;flex:none;margin:0;outline:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;white-space:nowrap;line-height:1.2;padding:0;text-align:left;transition:background .12s,color .12s,transform .15s,box-shadow .12s} .as-cinema svg{width:1.89vw;height:1.89vw;display:block;flex:none} .as-cinema .as-nav{position:absolute;z-index:3;top:0;left:0;width:100%;height:7.7vw;padding:0 4.65vw;display:flex;align-items:center;background:linear-gradient(180deg,#05080ecf,#05080e00)} .as-cinema.as-scrolled .as-nav,.as-cinema.as-downloads-view .as-nav,.as-cinema.as-book-view .as-nav{background:linear-gradient(180deg,#080b11 0%,#080b11 82%,#080b1100)} .as-cinema .as-logo{display:flex;align-items:center;font-size:1.56vw;font-weight:800;letter-spacing:.16em;margin-right:5.25vw} .as-cinema .as-logo svg{color:#ff6538;width:2.38vw;height:2.1vw;margin-right:.72vw} .as-cinema .as-tab,.as-cinema .as-nav-back{height:3.38vw;padding:0 1.19vw;font-size:1.4vw;font-weight:550;letter-spacing:-.02em;color:#d4d7de;border-radius:2vw;text-shadow:0 .1vw .5vw #0005} .as-cinema .as-current{color:white;font-weight:700} .as-cinema .as-tab.as-current:after{content:\"\";position:absolute;left:1.22vw;right:1.22vw;bottom:0;height:.24vw;border-radius:2vw;background:#ff6538} .as-cinema .as-nav-back{padding:0 .8vw 0 .45vw;margin-right:.95vw} .as-cinema .as-nav-back svg{width:1.55vw;height:1.55vw;margin-right:.2vw} .as-full-view .as-logo{margin-right:1.55vw} .as-full-view .as-tab{padding:0 .87vw} .as-cinema .as-nav-search,.as-cinema .as-nav-menu,.as-cinema .as-refresh{border-radius:100%;width:3.7vw;height:3.7vw} .as-cinema .as-nav-search,.as-cinema .as-refresh{margin-left:auto} .as-cinema .as-nav-menu{margin-left:.19vw} .as-cinema .as-clock{font-weight:550;margin-left:1.42vw;font-size:1.57vw;letter-spacing:.012em;font-variant-numeric:tabular-nums} .as-cinema .as-body{width:100%;height:100%;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;padding-bottom:5vw;position:relative} .as-cinema .as-body::-webkit-scrollbar{display:none} .as-cinema .as-hero{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:34.2vw;padding:8.6vw 4.7vw 2.5vw} .as-cinema .as-art,.as-cinema .as-veil{position:absolute;left:0;right:0;top:0;bottom:-6.7vw;background-repeat:no-repeat;background-size:cover;background-position:center 32%;pointer-events:none} .as-cinema .as-art{background-color:#172432} .as-cinema .as-veil{background:linear-gradient(0deg,#070a10 0%,rgba(7,10,16,.91) 10%,rgba(7,10,16,.22) 35%,transparent 62%),linear-gradient(90deg,rgba(6,9,15,.98) 0%,rgba(6,9,15,.84) 20%,rgba(6,9,15,.48) 45%,rgba(6,9,15,.03) 75%),linear-gradient(180deg,#080e1640,transparent 55%)} .as-cinema .as-copy{position:relative;width:65vw} .as-cinema .as-title{font-size:4.7vw;font-weight:750;line-height:1.06;letter-spacing:-.044em;text-shadow:0 .18vw 1.1vw #0002;max-width:60vw;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-title.as-long{font-size:3.55vw} .as-cinema .as-meta{margin-top:1.28vw;display:flex;align-items:center;font-size:1.37vw;font-weight:550;color:#f2f3f5} .as-cinema .as-score,.as-cinema .as-datum{display:flex;align-items:center} .as-cinema .as-score{color:#ffce73;font-weight:700} .as-cinema .as-score svg{width:1.34vw;height:1.34vw;margin-right:.42vw} .as-cinema .as-meta>*+*:before{content:\"\";display:inline-block;width:.27vw;height:.27vw;border-radius:100%;background:#a6aab0;margin:0 .9vw} .as-cinema .as-overview{margin-top:1.27vw;max-width:42.6vw;font-size:1.45vw;letter-spacing:.001em;color:#d8dce2;line-height:1.47;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-buttons{display:flex;align-items:center;margin-top:2.15vw} .as-cinema .as-buttons button+button{margin-left:.85vw} .as-cinema .as-pill,.as-cinema .as-circle,.as-cinema .as-slide{background:rgba(229,236,255,.15);border-radius:4vw;height:4.12vw;padding:0 1.87vw;font-size:1.47vw;font-weight:650} .as-cinema .as-pill svg{width:1.67vw;height:1.67vw;margin-right:.7vw} .as-cinema .as-circle,.as-cinema .as-slide{width:4.12vw;padding:0} .as-cinema .as-marked svg{color:#ff7144;fill:currentColor} .as-cinema .as-primary{background:#ff6538;color:white} .as-cinema .as-primary.as-on{background:#ff6538;color:white;transform:scale(1.035);box-shadow:0 0 0 .22vw #ff744331,0 .3vw 1.7vw #e5441626} .as-cinema .as-dots{display:flex;position:absolute;bottom:5vw;right:4.6vw;align-items:center} .as-cinema .as-dot{width:.53vw;height:.53vw;border-radius:1vw;background:#ffffff67;margin-left:.53vw} .as-cinema .as-dot.as-selected{width:1.85vw;background:#ff6538} .as-cinema .as-slide{width:2.85vw;height:2.85vw;border:1px solid #ffffff50;background:#0002;margin-left:1.1vw} .as-cinema .as-slide svg{width:1.4vw} .as-cinema .as-rail{position:relative;margin:0 0 2.88vw;padding:0 4.7vw} .as-cinema .as-hero+.as-rail{margin-bottom:3.85vw} .as-cinema .as-heading{font-size:1.97vw;font-weight:680;letter-spacing:-.026em;line-height:1.16;margin-bottom:1.18vw} .as-cinema .as-heading:empty{display:none} .as-cinema .as-window{position:relative;clip-path:inset(-.65vw -.65vw -.65vw -.65vw)} .as-cinema .as-track{display:flex;align-items:flex-start;position:relative;transition:transform .19s ease-out} .as-cinema .as-tile{width:21.87vw;display:block;white-space:normal;min-width:0} .as-cinema .as-tile+.as-tile,.as-cinema .as-season+.as-season{margin-left:1.04vw} .as-cinema .as-poster,.as-cinema .as-cover{position:relative;overflow:hidden;background:linear-gradient(135deg,#283647,#141c2b);background-size:cover;background-position:center;height:12.08vw;width:100%;border-radius:.94vw;transition:box-shadow .13s,transform .13s;isolation:isolate} .as-cinema .as-poster:before,.as-cinema .as-cover:before{content:\"\";position:absolute;left:0;right:0;top:0;bottom:0;border:1px solid #ffffff15;border-radius:inherit;pointer-events:none} .as-cinema .as-remaining{position:absolute;top:auto;bottom:0;left:0;right:0;padding:2.5vw 1vw .87vw;font-size:1.2vw;font-weight:600;white-space:pre;line-height:1.35;background:linear-gradient(180deg,transparent,#03060ce0)} .as-cinema .as-progress{width:100%;position:absolute;left:0;bottom:0;height:.35vw;background:#ffffff52} .as-cinema .as-meter{height:100%;border-radius:inherit;background:#ff6939} .as-cinema .as-rating{position:absolute;top:.76vw;left:.74vw;background:#060b14bd;border-radius:.39vw;padding:.18vw .49vw;font-weight:650;font-size:1.18vw} .as-cinema .as-tile-title,.as-cinema .as-tile-sub{margin-top:.64vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.32;font-size:1.45vw;font-weight:600;letter-spacing:-.01em} .as-cinema .as-tile-sub{color:#adb3bd;font-size:1.23vw;margin-top:.17vw;font-weight:500;white-space:pre} .as-cinema .as-rail:last-child{margin-bottom:0} .as-cinema .as-tile.as-on .as-poster,.as-cinema .as-season.as-on,.as-cinema .as-cover.as-on{box-shadow:0 0 0 .16vw #0a0c11,0 0 0 .39vw #ff6a3d;transform:scale(1.016)} .as-cinema .as-tile.as-on .as-tile-title{color:#ff8058} .as-cinema.as-full-view .as-overview{max-width:48vw;-webkit-line-clamp:3} .as-cinema.as-full-view .as-hero{min-height:35.6vw} .as-cinema .as-season{width:21.85vw;position:relative;background:#1a222f;align-items:flex-start;flex-direction:column;padding:1.35vw 1.25vw;overflow:hidden;height:10.45vw;justify-content:flex-end;border-radius:.94vw} .as-cinema .as-season-art,.as-cinema .as-season-art:after{position:absolute;left:0;top:0;width:100%;height:100%;background-size:cover;background-position:50% 27%} .as-cinema .as-season-art{opacity:.82} .as-cinema .as-season-art:after{content:\"\";background:linear-gradient(0deg,#02050b 0%,#080b1150 75%)} .as-cinema .as-season-no,.as-cinema .as-season-sub{position:relative;font-size:1.7vw;font-weight:670;letter-spacing:-.02em} .as-cinema .as-season-sub{font-size:1.25vw;font-weight:500;color:#ccd1d9;margin-top:.39vw} .as-cinema .as-season svg{position:absolute;top:1vw;right:1vw;background:#ff6538;border-radius:100%;width:1.85vw;height:1.85vw;padding:.32vw} .as-book-view .as-body,.as-downloads-view .as-body{padding:9.1vw 4.7vw 4vw;background:radial-gradient(ellipse at 91% -8%,#1d3348 0%,#0a0e16 52%,#070a10 85%)} .as-book-view .as-rail{padding:0} .as-cinema .as-page-heading{display:flex;align-items:center;margin-bottom:2.16vw} .as-cinema .as-page-title{font-weight:700;font-size:3.45vw;letter-spacing:-.04em} .as-book-view .as-page-title{margin-bottom:2vw} .as-cinema .as-count{margin-left:1.05vw;padding:.26vw .82vw;background:#ffffff16;border-radius:1vw;color:#e1e4eb;font-variant-numeric:tabular-nums} .as-cinema .as-storage{margin-left:auto;font-size:1.42vw;color:#bcc7d6} .as-cinema .as-filters{display:flex;align-items:center;margin-bottom:1.6vw} .as-cinema .as-filter{margin-right:.72vw;color:#d9dfea;border-radius:3vw;padding:.77vw 1.55vw;font-size:1.4vw;background:#ffffff0d;font-weight:550} .as-cinema .as-filter.as-current{background:#ff6538;color:white} .as-cinema .as-filter.as-current.as-on{box-shadow:0 0 0 .18vw #0a0c11,0 0 0 .37vw #ff6a3d} .as-cinema .as-download-row{display:flex;align-items:center;background:#171e29aa;border:1px solid #ffffff10;border-radius:1.25vw;padding:.92vw 1.62vw .92vw .95vw;margin-bottom:.97vw;height:10.47vw} .as-cinema .as-cover{width:15.15vw;height:8.55vw;flex:none} .as-cinema .as-download-body{width:45vw;min-width:0;margin-left:1.84vw;margin-right:auto} .as-cinema .as-download-name{font-size:1.79vw;font-weight:650;margin-bottom:.62vw;letter-spacing:-.023em;text-overflow:ellipsis;white-space:nowrap;overflow:hidden} .as-cinema .as-download-info{display:flex;align-items:center;font-size:1.31vw} .as-cinema .as-state{color:#ff8055;display:flex;align-items:center;font-weight:570} .as-cinema .as-state.as-ready{color:#79d7b6;flex-direction:row-reverse} .as-cinema .as-state svg{height:1.39vw;width:1.39vw;margin-right:.36vw} .as-cinema .as-volume{color:#acb6c4;margin-left:1.35vw;white-space:pre} .as-cinema .as-download-bar{background:#353f4b;border-radius:2vw;height:.45vw;max-width:36vw;margin-top:1.05vw;overflow:hidden} .as-cinema .as-download-row .as-pill,.as-cinema .as-download-row .as-circle{height:3.85vw;margin-left:.84vw} .as-cinema .as-download-row .as-circle{width:3.85vw} .as-cinema .as-empty{text-align:center;padding:6.7vw 0 1.2vw;position:relative} .as-cinema .as-empty>svg{width:4.1vw;height:4.1vw;margin:0 auto 1.5vw;color:#ff7245} .as-cinema .as-empty-title{font-size:2.12vw;font-weight:650} .as-cinema .as-empty-detail{color:#b4bdcb;margin-top:.9vw} .as-cinema .as-empty .as-buttons,.as-cinema .as-empty-link{display:flex;justify-content:center} .as-cinema button.as-on:not(.as-tile):not(.as-season):not(.as-cover):not(.as-primary){color:#10151d;background:#fff;text-shadow:none} .as-cinema button.as-remove.as-on{box-shadow:0 0 0 .24vw #ff7049} .as-cinema button.as-tab.as-on:after{display:none} .asabis-style .menu__item.focus,.asabis-style .settings-folder.focus,.asabis-style .selectbox-item.focus,.asabis-style .full-start__button.focus{background:#ff6538;color:#fff;border-radius:.75em} .asabis-style .card.focus .card__view:after,.asabis-style .card.hover .card__view:after{border-color:#ff6538} .asabis-style .card__view{border-radius:.72em} .asabis-style .menu__box,.asabis-style .selectbox__body,.asabis-style .settings__body{background-color:#111a24} @media (hover:hover){.as-cinema button:not(.as-on):hover{box-shadow:0 0 0 .12vw #ffffff75;border-radius:1.8vw}.as-cinema button.as-tile:hover{border-radius:.9vw}} @media (prefers-reduced-motion:reduce){.as-cinema *{transition:none!important}} /* Native Lampa activities share the same brand, destinations and system actions. */ .asabis-header{z-index:17} .asabis-screen .asabis-header{display:none!important} .as-global{display:flex;align-items:center;padding:0 2.8vw;height:4em;max-height:7.6vw;background:linear-gradient(#070a10,#0d141ef5);box-shadow:0 .6vw 2.8vw #02060e4d;overflow:hidden;font-weight:550} .as-global .as-logo{display:flex;align-items:center;color:#fff;font:bold 1.43vw Arial;letter-spacing:.16em;margin-right:1.55vw} .as-global .as-logo svg{color:#ff6538;width:2.17vw;height:1.94vw;margin-right:.56vw} .as-global-button{display:flex;align-items:center;justify-content:center;flex:none;color:#edf0f7;font-size:1.27vw;line-height:1.24;cursor:pointer;padding:0 .89vw;border-radius:4vw;height:3.26vw} .as-global-button svg{width:1.82vw;height:1.82vw} .as-global .head__title{visibility:hidden;min-width:0;flex:1} .as-global .head__actions{display:flex;align-items:center;max-width:33vw;overflow:auto;scrollbar-width:none} .as-global .head__actions::-webkit-scrollbar,.as-global .head__markers,.as-global .head__time>div:not(.head__time-now){display:none} .as-global .head__time{margin-left:1.45vw} .as-global .head__time-now{font:550 1.55vw Arial} .as-global .head__action{width:3.4vw;height:3.4vw;flex:none;margin-left:.35vw;border-radius:50%} .as-global .head__action svg{height:1.73vw;width:1.73vw} .as-global .selector.focus{background:#ff6538;color:white} .as-drawer{position:fixed;top:0;left:0;right:0;bottom:0;z-index:48;background:linear-gradient(90deg,#03060ce6,#02050ac4 38%,#02050a66);color:#f6f7fa;font:500 1.53vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif} .as-side{position:relative;width:28vw;height:100%;overflow:auto;scrollbar-width:none;padding:3.1vw 1.85vw;box-sizing:border-box;background:linear-gradient(160deg,#182331,#0c131d 50%,#080e16);box-shadow:1.6vw 0 4vw #03060c70;border-right:1px solid #ffffff0f} .as-side::-webkit-scrollbar{display:none} .as-side .as-logo{display:flex;align-items:center;margin:0 1.1vw 2.45vw;font-size:1.66vw;font-weight:750;letter-spacing:.18em} .as-side .as-logo svg{width:2.66vw;height:2.4vw;margin-right:.77vw;color:#ff6b40} .as-side .as-side-row{display:flex;align-items:center;outline:none;border:none;width:100%;border-radius:.95vw;padding:0 1.3vw;height:4.07vw;margin:0 0 .18vw;background:none;color:#dae1eb;cursor:pointer;font:inherit;text-align:left} .as-side-row svg{width:1.92vw;height:1.92vw;margin-right:1.25vw} .as-side .as-side-row[aria-current]{background:#ffffff0b;color:#fff} .as-side-row[aria-current] svg{color:#ff774f} .as-side-row[aria-current]:after{content:\"\";background:#ff7143;border-radius:50%;width:.58vw;height:.58vw;margin-left:auto} .as-side .as-side-row.as-on{background:#fff;color:#0a1019;font-weight:650} .as-side-rule{margin:1vw 1.1vw;border-top:1px solid #ffffff23} .as-cinema .as-address{font-size:1.27vw;margin-top:1vw;color:#b9c3cf;text-align:center} .as-cinema .as-empty-link button+button{margin-left:1vw} .asabis-style .settings__layer{background:#01040baa} .asabis-style .settings .settings__content{width:42%;max-width:100%;background:linear-gradient(152deg,#182434,#0b121d 58%);box-shadow:-1vw 0 4vw #0005;color:#f4f6fb} .asabis-style .settings__head{padding:2.65vw 3.1vw 1.6vw} .asabis-style .settings__head:before,.asabis-style .search .search__body:before{content:\"ASABIS\";font:700 1.07vw/1.4 Arial,sans-serif;letter-spacing:.21em;color:#ff845d;display:block;margin-bottom:.6vw} .asabis-style .settings__title{font-weight:680;letter-spacing:-.03em;font-size:2.48vw} .asabis-style .settings .settings__body{background:none} .asabis-style .settings .settings-folder,.asabis-style .settings .settings-param{padding:1.05vw 1.35vw;margin:0 1.6vw .48vw;border-radius:1vw;background:#ffffff08} .asabis-style .settings-folder__name,.asabis-style .settings-param__name{font-size:1.55vw;font-weight:550} .asabis-style .settings-folder__icon{height:2vw;width:2vw;margin-right:1.3vw} .asabis-style .settings-folder[data-component=\"asabis\"] .settings-folder__icon,.asabis-style .settings-param__value{color:#ff845b} .asabis-style .settings-folder:after{content:\"\";display:block;width:.6vw;height:.6vw;border:solid currentColor;border-width:.14vw .14vw 0 0;transform:rotate(45deg);margin-left:auto;opacity:.6} .asabis-style .settings .settings-param__descr{font-size:1.14vw;line-height:1.4;opacity:.72} .asabis-style .settings .settings-folder.focus,.asabis-style .settings .settings-param.focus{color:#101823;background:#fff} .asabis-style .settings-param.focus .settings-param__value{color:#b5360d} .asabis-style .search,.asabis-style .settings-input .settings-input__content{color:#f2f5fc;background:radial-gradient(ellipse at 82% 0%,#1d334a,#0e1724 48%,#070b12)} .asabis-style .search .search__body{padding:0 3vw} .asabis-style .search .search__body:before{margin:.5vw 0 1.1vw} .asabis-style .search .search__keypad{padding-bottom:.9vw} .asabis-style .simple-keyboard-input,.asabis-style .settings-input__input,.asabis-style .search__input{border-radius:1vw;background-color:#080f1c;box-shadow:inset 0 0 0 .12vw #ffffff22;color:#fff} .asabis-style .simple-keyboard-input,.asabis-style .search__input{font-size:1.9vw;line-height:1.32;padding:1.05vw 1.6vw;box-sizing:border-box;min-height:4.7vw;margin-bottom:1.3vw} .asabis-style .search__input.filled,.asabis-style .simple-keyboard-input:focus{box-shadow:inset 0 0 0 .13vw #fe7849} .asabis-style .simple-keyboard .hg-row .hg-button{background:#ffffff12;border-radius:.68vw;font-weight:550;box-shadow:none;border:0;color:#f3f6fa;font-size:1.95vw} .asabis-style .simple-keyboard .hg-row .hg-functionBtn{background:#314051} .asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{SPACE}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{LANG}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{BKSP}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{ENTER}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{SHIFT}\"]:after{background:none;margin:0;height:auto;width:auto;font:600 1.32vw/1.15 Arial,sans-serif} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{SPACE}\"]:after{content:\"Пробел\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{LANG}\"]:after{content:\"Язык\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{BKSP}\"]:after{content:\"←\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{ENTER}\"]:after{content:\"OK\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{SHIFT}\"]:after{content:\"↑\"} .asabis-style .simple-keyboard .hg-row .hg-button.focus,.asabis-style .simple-keyboard .hg-row .hg-button.hg-activeButton{background:#ff7143;color:#0b0f16;box-shadow:0 0 0 .17vw white} .asabis-style .search-source,.asabis-style .search-history-key{border-radius:3vw;background-color:#ffffff12;opacity:1;color:#c5cfdb} .asabis-style .search-source.active{background-color:#ff7143;color:#111927} .asabis-style .search-source.focus,.asabis-style .search-history-key.focus{color:#101724;background:#fff} .asabis-style .season-episode,.asabis-style .full-episode__body,.asabis-style .torrent-serial{background-color:#121d2b;border-radius:.8vw} .asabis-style .season-episode.focus,.asabis-style .full-episode.focus .full-episode__body,.asabis-style .torrent-serial.focus{background-color:#273547;color:white} .asabis-style .season-episode.focus:after,.asabis-style .full-episode.focus:after{border-color:#ff7647} @media(max-width:680px){.asabis-style .settings .settings__content{width:100%}.asabis-style .settings-folder__name,.asabis-style .settings-param__name{font-size:1.25em}.asabis-style .settings .settings-param__descr{font-size:1em}}";
+    style.textContent = "/* One TV viewport, kept below Lampa's own menus, player and system dialogs. */ .as-cinema{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;z-index:16;background:#070a10;color:#f8f9fb;text-align:left;font:500 1.45vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif;letter-spacing:normal;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;box-sizing:border-box} .as-cinema[hidden],.menu--open .as-cinema,.settings--open .as-cinema,.search--open .as-cinema{display:none!important} .as-cinema *{box-sizing:border-box} .as-cinema h1,.as-cinema h2{padding:0;margin:0;font:inherit;color:inherit} .as-cinema button{display:flex;position:relative;align-items:center;justify-content:center;flex:none;margin:0;outline:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;white-space:nowrap;line-height:1.2;padding:0;text-align:left;transition:background .12s,color .12s,transform .15s,box-shadow .12s} .as-cinema svg{width:1.89vw;height:1.89vw;display:block;flex:none} .as-cinema .as-nav{position:absolute;z-index:3;top:0;left:0;width:100%;height:7.7vw;padding:0 4.65vw;display:flex;align-items:center;background:linear-gradient(180deg,#05080ecf,#05080e00)} .as-cinema.as-scrolled .as-nav,.as-cinema.as-downloads-view .as-nav,.as-cinema.as-book-view .as-nav{background:linear-gradient(180deg,#080b11 0%,#080b11 82%,#080b1100)} .as-cinema .as-logo{display:flex;align-items:center;font-size:1.56vw;font-weight:800;letter-spacing:.16em;margin-right:5.25vw} .as-cinema .as-logo svg{color:#ff6538;width:2.38vw;height:2.1vw;margin-right:.72vw} .as-cinema .as-tab,.as-cinema .as-nav-back{height:3.38vw;padding:0 1.19vw;font-size:1.4vw;font-weight:550;letter-spacing:-.02em;color:#d4d7de;border-radius:2vw;text-shadow:0 .1vw .5vw #0005} .as-cinema .as-current{color:white;font-weight:700} .as-cinema .as-tab.as-current:after{content:\"\";position:absolute;left:1.22vw;right:1.22vw;bottom:0;height:.24vw;border-radius:2vw;background:#ff6538} .as-cinema .as-nav-back{padding:0 .8vw 0 .45vw;margin-right:.95vw} .as-cinema .as-nav-back svg{width:1.55vw;height:1.55vw;margin-right:.2vw} .as-full-view .as-logo{margin-right:1.55vw} .as-full-view .as-tab{padding:0 .87vw} .as-cinema .as-nav-search,.as-cinema .as-nav-menu,.as-cinema .as-refresh{border-radius:100%;width:3.7vw;height:3.7vw} .as-cinema .as-nav-search,.as-cinema .as-refresh{margin-left:auto} .as-cinema .as-nav-menu{margin-left:.19vw} .as-cinema .as-clock{font-weight:550;margin-left:1.42vw;font-size:1.57vw;letter-spacing:.012em;font-variant-numeric:tabular-nums} .as-cinema .as-body{width:100%;height:100%;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;padding-bottom:5vw;position:relative} .as-cinema .as-body::-webkit-scrollbar{display:none} .as-cinema .as-hero{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:34.2vw;padding:8.6vw 4.7vw 2.5vw} .as-cinema .as-art,.as-cinema .as-veil{position:absolute;left:0;right:0;top:0;bottom:-6.7vw;background-repeat:no-repeat;background-size:cover;background-position:center 32%;pointer-events:none} .as-cinema .as-art{background-color:#172432} .as-cinema .as-veil{background:linear-gradient(0deg,#070a10 0%,rgba(7,10,16,.91) 10%,rgba(7,10,16,.22) 35%,transparent 62%),linear-gradient(90deg,rgba(6,9,15,.98) 0%,rgba(6,9,15,.84) 20%,rgba(6,9,15,.48) 45%,rgba(6,9,15,.03) 75%),linear-gradient(180deg,#080e1640,transparent 55%)} .as-cinema .as-copy{position:relative;width:65vw} .as-cinema .as-title{font-size:4.7vw;font-weight:750;line-height:1.06;letter-spacing:-.044em;text-shadow:0 .18vw 1.1vw #0002;max-width:60vw;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-title.as-long{font-size:3.55vw} .as-cinema .as-meta{margin-top:1.28vw;display:flex;align-items:center;font-size:1.37vw;font-weight:550;color:#f2f3f5} .as-cinema .as-score,.as-cinema .as-datum{display:flex;align-items:center} .as-cinema .as-score{color:#ffce73;font-weight:700} .as-cinema .as-score svg{width:1.34vw;height:1.34vw;margin-right:.42vw} .as-cinema .as-meta>*+*:before{content:\"\";display:inline-block;width:.27vw;height:.27vw;border-radius:100%;background:#a6aab0;margin:0 .9vw} .as-cinema .as-overview{margin-top:1.27vw;max-width:42.6vw;font-size:1.45vw;letter-spacing:.001em;color:#d8dce2;line-height:1.47;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-buttons{display:flex;align-items:center;margin-top:2.15vw} .as-cinema .as-buttons button+button{margin-left:.85vw} .as-cinema .as-pill,.as-cinema .as-circle,.as-cinema .as-slide{background:rgba(229,236,255,.15);border-radius:4vw;height:4.12vw;padding:0 1.87vw;font-size:1.47vw;font-weight:650} .as-cinema .as-pill svg{width:1.67vw;height:1.67vw;margin-right:.7vw} .as-cinema .as-circle,.as-cinema .as-slide{width:4.12vw;padding:0} .as-cinema .as-marked svg{color:#ff7144;fill:currentColor} .as-cinema .as-primary{background:#ff6538;color:white} .as-cinema .as-primary.as-on{background:#ff6538;color:white;transform:scale(1.035);box-shadow:0 0 0 .22vw #ff744331,0 .3vw 1.7vw #e5441626} .as-cinema .as-dots{display:flex;position:absolute;bottom:5vw;right:4.6vw;align-items:center} .as-cinema .as-dot{width:.53vw;height:.53vw;border-radius:1vw;background:#ffffff67;margin-left:.53vw} .as-cinema .as-dot.as-selected{width:1.85vw;background:#ff6538} .as-cinema .as-slide{width:2.85vw;height:2.85vw;border:1px solid #ffffff50;background:#0002;margin-left:1.1vw} .as-cinema .as-slide svg{width:1.4vw} .as-cinema .as-rail{position:relative;margin:0 0 2.88vw;padding:0 4.7vw} .as-cinema .as-hero+.as-rail{margin-bottom:3.85vw} .as-cinema .as-heading{font-size:1.97vw;font-weight:680;letter-spacing:-.026em;line-height:1.16;margin-bottom:1.18vw} .as-cinema .as-heading:empty{display:none} .as-cinema .as-window{position:relative;clip-path:inset(-.65vw -.65vw -.65vw -.65vw)} .as-cinema .as-track{display:flex;align-items:flex-start;position:relative;transition:transform .19s ease-out} .as-cinema .as-tile{width:21.87vw;display:block;white-space:normal;min-width:0} .as-cinema .as-tile+.as-tile,.as-cinema .as-season+.as-season{margin-left:1.04vw} .as-cinema .as-poster,.as-cinema .as-cover{position:relative;overflow:hidden;background:linear-gradient(135deg,#283647,#141c2b);background-size:cover;background-position:center;height:12.08vw;width:100%;border-radius:.94vw;transition:box-shadow .13s,transform .13s;isolation:isolate} .as-cinema .as-poster:before,.as-cinema .as-cover:before{content:\"\";position:absolute;left:0;right:0;top:0;bottom:0;border:1px solid #ffffff15;border-radius:inherit;pointer-events:none} .as-cinema .as-remaining{position:absolute;top:auto;bottom:0;left:0;right:0;padding:2.5vw 1vw .87vw;font-size:1.2vw;font-weight:600;white-space:pre;line-height:1.35;background:linear-gradient(180deg,transparent,#03060ce0)} .as-cinema .as-progress{width:100%;position:absolute;left:0;bottom:0;height:.35vw;background:#ffffff52} .as-cinema .as-meter{height:100%;border-radius:inherit;background:#ff6939} .as-cinema .as-rating{position:absolute;top:.76vw;left:.74vw;background:#060b14bd;border-radius:.39vw;padding:.18vw .49vw;font-weight:650;font-size:1.18vw} .as-cinema .as-tile-title,.as-cinema .as-tile-sub{margin-top:.64vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.32;font-size:1.45vw;font-weight:600;letter-spacing:-.01em} .as-cinema .as-tile-sub{color:#adb3bd;font-size:1.23vw;margin-top:.17vw;font-weight:500;white-space:pre} .as-cinema .as-rail:last-child{margin-bottom:0} .as-cinema .as-tile.as-on .as-poster,.as-cinema .as-season.as-on,.as-cinema .as-cover.as-on{box-shadow:0 0 0 .16vw #0a0c11,0 0 0 .39vw #ff6a3d;transform:scale(1.016)} .as-cinema .as-tile.as-on .as-tile-title{color:#ff8058} .as-cinema.as-full-view .as-overview{max-width:48vw;-webkit-line-clamp:3} .as-cinema.as-full-view .as-hero{min-height:35.6vw} .as-cinema .as-season{width:21.85vw;position:relative;background:#1a222f;align-items:flex-start;flex-direction:column;padding:1.35vw 1.25vw;overflow:hidden;height:10.45vw;justify-content:flex-end;border-radius:.94vw} .as-cinema .as-season-art,.as-cinema .as-season-art:after{position:absolute;left:0;top:0;width:100%;height:100%;background-size:cover;background-position:50% 27%} .as-cinema .as-season-art{opacity:.82} .as-cinema .as-season-art:after{content:\"\";background:linear-gradient(0deg,#02050b 0%,#080b1150 75%)} .as-cinema .as-season-no,.as-cinema .as-season-sub{position:relative;font-size:1.7vw;font-weight:670;letter-spacing:-.02em} .as-cinema .as-season-sub{font-size:1.25vw;font-weight:500;color:#ccd1d9;margin-top:.39vw} .as-cinema .as-season svg{position:absolute;top:1vw;right:1vw;background:#ff6538;border-radius:100%;width:1.85vw;height:1.85vw;padding:.32vw} .as-book-view .as-body,.as-downloads-view .as-body{padding:9.1vw 4.7vw 4vw;background:radial-gradient(ellipse at 91% -8%,#1d3348 0%,#0a0e16 52%,#070a10 85%)} .as-book-view .as-rail{padding:0} .as-cinema .as-page-heading{display:flex;align-items:center;margin-bottom:2.16vw} .as-cinema .as-page-title{font-weight:700;font-size:3.45vw;letter-spacing:-.04em} .as-book-view .as-page-title{margin-bottom:2vw} .as-cinema .as-count{margin-left:1.05vw;padding:.26vw .82vw;background:#ffffff16;border-radius:1vw;color:#e1e4eb;font-variant-numeric:tabular-nums} .as-cinema .as-storage{margin-left:auto;font-size:1.42vw;color:#bcc7d6} .as-cinema .as-filters{display:flex;align-items:center;margin-bottom:1.6vw} .as-cinema .as-filter{margin-right:.72vw;color:#d9dfea;border-radius:3vw;padding:.77vw 1.55vw;font-size:1.4vw;background:#ffffff0d;font-weight:550} .as-cinema .as-filter.as-current{background:#ff6538;color:white} .as-cinema .as-filter.as-current.as-on{box-shadow:0 0 0 .18vw #0a0c11,0 0 0 .37vw #ff6a3d} .as-cinema .as-download-row{display:flex;align-items:center;background:#171e29aa;border:1px solid #ffffff10;border-radius:1.25vw;padding:.92vw 1.62vw .92vw .95vw;margin-bottom:.97vw;height:10.47vw} .as-cinema .as-cover{width:15.15vw;height:8.55vw;flex:none} .as-cinema .as-download-body{width:45vw;min-width:0;margin-left:1.84vw;margin-right:auto} .as-cinema .as-download-name{font-size:1.79vw;font-weight:650;margin-bottom:.62vw;letter-spacing:-.023em;text-overflow:ellipsis;white-space:nowrap;overflow:hidden} .as-cinema .as-download-info{display:flex;align-items:center;font-size:1.31vw} .as-cinema .as-state{color:#ff8055;display:flex;align-items:center;font-weight:570} .as-cinema .as-state.as-ready{color:#79d7b6;flex-direction:row-reverse} .as-cinema .as-state svg{height:1.39vw;width:1.39vw;margin-right:.36vw} .as-cinema .as-volume{color:#acb6c4;margin-left:1.35vw;white-space:pre} .as-cinema .as-download-bar{background:#353f4b;border-radius:2vw;height:.45vw;max-width:36vw;margin-top:1.05vw;overflow:hidden} .as-cinema .as-download-row .as-pill,.as-cinema .as-download-row .as-circle{height:3.85vw;margin-left:.84vw} .as-cinema .as-download-row .as-circle{width:3.85vw} .as-cinema .as-empty{text-align:center;padding:6.7vw 0 1.2vw;position:relative} .as-cinema .as-empty>svg{width:4.1vw;height:4.1vw;margin:0 auto 1.5vw;color:#ff7245} .as-cinema .as-empty-title{font-size:2.12vw;font-weight:650} .as-cinema .as-empty-detail{color:#b4bdcb;margin-top:.9vw} .as-cinema .as-empty .as-buttons,.as-cinema .as-empty-link{display:flex;justify-content:center} .as-cinema button.as-on:not(.as-tile):not(.as-season):not(.as-cover):not(.as-primary){color:#10151d;background:#fff;text-shadow:none} .as-cinema button.as-remove.as-on{box-shadow:0 0 0 .24vw #ff7049} .as-cinema button.as-tab.as-on:after{display:none} .asabis-style .menu__item.focus,.asabis-style .settings-folder.focus,.asabis-style .selectbox-item.focus,.asabis-style .full-start__button.focus{background:#ff6538;color:#fff;border-radius:.75em} .asabis-style .card.focus .card__view:after,.asabis-style .card.hover .card__view:after{border-color:#ff6538} .asabis-style .card__view{border-radius:.72em} .asabis-style .menu__box,.asabis-style .selectbox__body,.asabis-style .settings__body{background-color:#111a24} @media (hover:hover){.as-cinema button:not(.as-on):hover{box-shadow:0 0 0 .12vw #ffffff75;border-radius:1.8vw}.as-cinema button.as-tile:hover{border-radius:.9vw}} @media (prefers-reduced-motion:reduce){.as-cinema *{transition:none!important}} /* Native Lampa activities share the same brand, destinations and system actions. */ .asabis-header{z-index:17} .asabis-screen .asabis-header{display:none!important} .as-global{display:flex;align-items:center;padding:0 2.8vw;height:4em;max-height:7.6vw;background:linear-gradient(#070a10,#0d141ef5);box-shadow:0 .6vw 2.8vw #02060e4d;overflow:hidden;font-weight:550} .as-global .as-logo{display:flex;align-items:center;color:#fff;font:bold 1.43vw Arial;letter-spacing:.16em;margin-right:1.55vw} .as-global .as-logo svg{color:#ff6538;width:2.17vw;height:1.94vw;margin-right:.56vw} .as-global-button{display:flex;align-items:center;justify-content:center;flex:none;color:#edf0f7;font-size:1.27vw;line-height:1.24;cursor:pointer;padding:0 .89vw;border-radius:4vw;height:3.26vw} .as-global-button svg{width:1.82vw;height:1.82vw} .as-global .head__title{visibility:hidden;min-width:0;flex:1} .as-global .head__actions{display:flex;align-items:center;max-width:33vw;overflow:auto;scrollbar-width:none} .as-global .head__actions::-webkit-scrollbar,.as-global .head__markers,.as-global .head__time>div:not(.head__time-now){display:none} .as-global .head__time{margin-left:1.45vw} .as-global .head__time-now{font:550 1.55vw Arial} .as-global .head__action{width:3.4vw;height:3.4vw;flex:none;margin-left:.35vw;border-radius:50%} .as-global .head__action svg{height:1.73vw;width:1.73vw} .as-global .selector.focus{background:#ff6538;color:white} .as-drawer{position:fixed;top:0;left:0;right:0;bottom:0;z-index:48;background:linear-gradient(90deg,#03060ce6,#02050ac4 38%,#02050a66);color:#f6f7fa;font:500 1.53vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif} .as-side{position:relative;width:28vw;height:100%;overflow:auto;scrollbar-width:none;padding:3.1vw 1.85vw;box-sizing:border-box;background:linear-gradient(160deg,#182331,#0c131d 50%,#080e16);box-shadow:1.6vw 0 4vw #03060c70;border-right:1px solid #ffffff0f} .as-side::-webkit-scrollbar{display:none} .as-side .as-logo{display:flex;align-items:center;margin:0 1.1vw 2.45vw;font-size:1.66vw;font-weight:750;letter-spacing:.18em} .as-side .as-logo svg{width:2.66vw;height:2.4vw;margin-right:.77vw;color:#ff6b40} .as-side .as-side-row{display:flex;align-items:center;outline:none;border:none;width:100%;border-radius:.95vw;padding:0 1.3vw;height:4.07vw;margin:0 0 .18vw;background:none;color:#dae1eb;cursor:pointer;font:inherit;text-align:left} .as-side-row svg{width:1.92vw;height:1.92vw;margin-right:1.25vw} .as-side .as-side-row[aria-current]{background:#ffffff0b;color:#fff} .as-side-row[aria-current] svg{color:#ff774f} .as-side-row[aria-current]:after{content:\"\";background:#ff7143;border-radius:50%;width:.58vw;height:.58vw;margin-left:auto} .as-side .as-side-row.as-on{background:#fff;color:#0a1019;font-weight:650} .as-side-rule{margin:1vw 1.1vw;border-top:1px solid #ffffff23} .as-cinema .as-address{font-size:1.27vw;margin-top:1vw;color:#b9c3cf;text-align:center} .as-cinema .as-empty-link button+button{margin-left:1vw} .asabis-style .settings__layer{background:#01040baa} .asabis-style .settings .settings__content{width:42%;max-width:100%;background:linear-gradient(152deg,#182434,#0b121d 58%);box-shadow:-1vw 0 4vw #0005;color:#f4f6fb} .asabis-style .settings__head{padding:2.65vw 3.1vw 1.6vw} .asabis-style .settings__head:before,.asabis-style .search .search__body:before{content:\"ASABIS\";font:700 1.07vw/1.4 Arial,sans-serif;letter-spacing:.21em;color:#ff845d;display:block;margin-bottom:.6vw} .asabis-style .settings__title{font-weight:680;letter-spacing:-.03em;font-size:2.48vw} .asabis-style .settings .settings__body{background:none} .asabis-style .settings .settings-folder,.asabis-style .settings .settings-param{padding:1.05vw 1.35vw;margin:0 1.6vw .48vw;border-radius:1vw;background:#ffffff08} .asabis-style .settings-folder__name,.asabis-style .settings-param__name{font-size:1.55vw;font-weight:550} .asabis-style .settings-folder__icon{height:2vw;width:2vw;margin-right:1.3vw} .asabis-style .settings-folder[data-component=\"asabis\"] .settings-folder__icon,.asabis-style .settings-param__value{color:#ff845b} .asabis-style .settings-folder:after{content:\"\";display:block;width:.6vw;height:.6vw;border:solid currentColor;border-width:.14vw .14vw 0 0;transform:rotate(45deg);margin-left:auto;opacity:.6} .asabis-style .settings .settings-param__descr{font-size:1.14vw;line-height:1.4;opacity:.72} .asabis-style .settings .settings-folder.focus,.asabis-style .settings .settings-param.focus{color:#101823;background:#fff} .asabis-style .settings-param.focus .settings-param__value{color:#b5360d} .asabis-style .search,.asabis-style .settings-input .settings-input__content{color:#f2f5fc;background:radial-gradient(ellipse at 82% 0%,#1d334a,#0e1724 48%,#070b12)} .asabis-style .search .search__body{padding:0 3vw} .asabis-style .search .search__body:before{margin:.5vw 0 1.1vw} .asabis-style .search .search__keypad{padding-bottom:.9vw} .asabis-style .simple-keyboard-input,.asabis-style .settings-input__input,.asabis-style .search__input{border-radius:1vw;background-color:#080f1c;box-shadow:inset 0 0 0 .12vw #ffffff22;color:#fff} .asabis-style .simple-keyboard-input,.asabis-style .search__input{font-size:1.9vw;line-height:1.32;padding:1.05vw 1.6vw;box-sizing:border-box;min-height:4.7vw;margin-bottom:1.3vw} .asabis-style .search__input.filled,.asabis-style .simple-keyboard-input:focus{box-shadow:inset 0 0 0 .13vw #fe7849} .asabis-style .simple-keyboard .hg-row .hg-button{background:#ffffff12;border-radius:.68vw;font-weight:550;box-shadow:none;border:0;color:#f3f6fa;font-size:1.95vw} .asabis-style .simple-keyboard .hg-row .hg-functionBtn{background:#314051} .asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{SPACE}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{LANG}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{BKSP}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{ENTER}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{SHIFT}\"]:after{background:none;margin:0;height:auto;width:auto;font:600 1.32vw/1.15 Arial,sans-serif} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{SPACE}\"]:after{content:\"Пробел\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{LANG}\"]:after{content:\"Язык\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{BKSP}\"]:after{content:\"←\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{ENTER}\"]:after{content:\"OK\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{SHIFT}\"]:after{content:\"↑\"} .asabis-style .simple-keyboard .hg-row .hg-button.focus,.asabis-style .simple-keyboard .hg-row .hg-button.hg-activeButton{background:#ff7143;color:#0b0f16;box-shadow:0 0 0 .17vw white} .asabis-style .search-source,.asabis-style .search-history-key{border-radius:3vw;background-color:#ffffff12;opacity:1;color:#c5cfdb} .asabis-style .search-source.active{background-color:#ff7143;color:#111927} .asabis-style .search-source.focus,.asabis-style .search-history-key.focus{color:#101724;background:#fff} .asabis-style .season-episode,.asabis-style .full-episode__body,.asabis-style .torrent-serial{background-color:#121d2b;border-radius:.8vw} .asabis-style .season-episode.focus,.asabis-style .full-episode.focus .full-episode__body,.asabis-style .torrent-serial.focus{background-color:#273547;color:white} .asabis-style .season-episode.focus:after,.asabis-style .full-episode.focus:after{border-color:#ff7647} .as-file-line{display:flex;align-items:stretch} .as-file-line+.as-file-line{margin-top:.65em} .as-file-line>.torrent-file,.as-file-line>.torrent-serial{min-width:0;flex:1} .as-file-line .torrent-file__title{min-width:0;overflow-wrap:anywhere;word-break:break-word} .as-file-save{display:flex;align-items:center;justify-content:center;flex:none;width:9em;margin-left:.65em;border-radius:.65em;background:#252e40;color:#f5f7fb;font-weight:600;cursor:pointer} .as-file-save svg{width:1.35em;height:1.35em;color:#ff835d;margin-right:.45em} .as-file-save.focus,.as-file-save:hover{background:#ff6538;color:#fff;box-shadow:0 0 0 .1em #ffe0d6} .as-file-save.focus svg,.as-file-save:hover svg{color:#fff} @media(max-width:680px){.asabis-style .settings .settings__content{width:100%}.asabis-style .settings-folder__name,.asabis-style .settings-param__name{font-size:1.25em}.asabis-style .settings .settings-param__descr{font-size:1em}}";
     document.head.appendChild(style);
+    api.filePicker({ allowed: allowed, icon: svg('download') });
     var screens = new WeakMap();
     var instant = new WeakSet();
     function content(name) {
@@ -2998,15 +3171,15 @@ function installCinema(app, api) {
                 }
                 else if (api.movieId(m)) {
                     var status_1 = (_b = this.copy) === null || _b === void 0 ? void 0 : _b.state;
-                    var txt = ready ? 'Загружен' : status_1 === 'saving' ? percent(this.copy) + '%' : status_1 === 'stopping' ? 'Отмена…' :
+                    var txt = !status_1 ? 'Проверяю…' : ready ? 'Загружен' : status_1 === 'saving' ? percent(this.copy) + '%' : status_1 === 'stopping' ? 'Отмена…' :
                         status_1 === 'failed' ? 'Повторить' : ((_c = this.copy) === null || _c === void 0 ? void 0 : _c.access) ? 'Загрузки' : status_1 === 'unavailable' ? 'Проверить' : 'Скачать';
                     this.action(line, 'copy', txt, ready ? 'check' : 'download', function () {
                         var _a;
                         if (ready || ((_a = _this.copy) === null || _a === void 0 ? void 0 : _a.access) || status_1 === 'saving' || status_1 === 'stopping')
                             visit('downloads');
-                        else if (status_1 === 'unavailable' || !status_1)
+                        else if (status_1 === 'unavailable')
                             _this.refresh();
-                        else
+                        else if (status_1)
                             api.quick(m, null, false, true);
                     });
                 }
