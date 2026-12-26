@@ -1029,13 +1029,16 @@
             }
         });
     }
-    function failed(w) {
-        if (watching !== w || w.failed || w.done) return;
+    function failed(w, decode) {
+        if (watching !== w || w.failed || (w.done && !decode)) return;
+        w.done = false;
         w.failed = true;
+        window.clearTimeout(w.timer);
         w.item.homePick.failed = true;
         w.item.homePick.safe = w.item.homePick.auto = false;
         remember(w.ctx.history, releaseKey(w.item), { failed: Date.now() });
-        notify('Не удалось запустить. Нажмите «Назад» для выбора другой раздачи.');
+        notify(decode ? 'Не удалось воспроизвести видео. Нажмите «Назад» для выбора другой раздачи.' :
+            'Не удалось запустить. Нажмите «Назад» для выбора другой раздачи.');
     }
     function deadline(w, delay) {
         window.clearTimeout(w.timer);
@@ -1128,6 +1131,82 @@
             }, 100);
         }
     });
+    // Player.start also fires on playlist changes, including episodes opened
+    // outside the quick search. Never substitute a stream from another source.
+    var session;
+    function endPlayback() {
+        var old = session;
+        session = null;
+        if (old && old.request) old.request.abort();
+    }
+    function beginPlayback(data) {
+        endPlayback();
+        if (!app.Torserver || !app.Torserver.url || !data || data.error || data.url_reserve) return;
+        var base = app.Torserver.url();
+        var url = String(data.url || '');
+        var index = Number(data.id);
+        if (!homeEndpoint(base, 8090) || url.indexOf(base + '/stream/') !== 0 ||
+            !/^[a-f0-9]{40}$/.test(data.torrent_hash) || !(index > 0 && index <= 100000 && index % 1 === 0) ||
+            url.indexOf('?link=' + data.torrent_hash + '&index=' + index + '&') < 0) return;
+        session = { data: data, url: url, index: index, position: 0, profile: profileKey() };
+        if (watching && watching.hash === data.torrent_hash) {
+            session.watch = watching;
+            watching.tracks = null;
+            watching.done = watching.failed = false;
+        }
+    }
+    function current(s) {
+        return session === s && s.data.url === s.url && app.Player.playdata() === s.data && s.profile === profileKey();
+    }
+    function giveUp(s) {
+        if (!current(s) || s.stopped) return;
+        s.stopped = true;
+        if (s.watch && watching === s.watch) failed(s.watch, true);
+        else notify('Совместимый поток недоступен. Выберите другую раздачу.');
+    }
+    function recover(s) {
+        s.attempted = true;
+        if (s.watch) window.clearTimeout(s.watch.timer);
+        var xhr = s.request = new window.XMLHttpRequest();
+        xhr.onerror = xhr.ontimeout = function () { giveUp(s); };
+        xhr.onload = function () {
+            if (!current(s) || s.stopped || xhr !== s.request) return;
+            s.request = null;
+            try {
+                var result = JSON.parse(xhr.responseText);
+                if (xhr.status !== 200 || !result || !/^[a-f0-9]{32}$/.test(result.session)) return giveUp(s);
+                s.switching = true;
+                app.PlayerVideo.destroy(true);
+                if (!current(s)) return;
+                s.switching = false;
+                s.compatible = true;
+                app.PlayerVideo.url(service + 'playback/' + result.session + '/index.m3u8', true);
+            } catch (ignore) { giveUp(s); }
+        };
+        try {
+            notify('Переключаю на совместимый поток с сервера…');
+            xhr.open('POST', service + 'playback', true);
+            xhr.timeout = 16000;
+            xhr.setRequestHeader('X-Lampa-Search', '1');
+            xhr.send(JSON.stringify({ hash: s.data.torrent_hash, index: s.index }));
+        } catch (ignore) { giveUp(s); }
+    }
+    if (app.Player && app.Player.listener && app.Player.playdata && app.PlayerVideo &&
+        app.PlayerVideo.listener && app.PlayerVideo.url && app.PlayerVideo.destroy && window.XMLHttpRequest &&
+        ((app.Platform && app.Platform.is && app.Platform.is('tizen')) ||
+            /\bTizen\b/i.test(window.navigator && window.navigator.userAgent))) {
+        app.Player.listener.follow('start', beginPlayback);
+        app.Player.listener.follow('destroy', endPlayback);
+        app.PlayerVideo.listener.follow('destroy', function () {
+            if (session && !session.switching) endPlayback();
+        });
+        app.PlayerVideo.listener.follow('loadeddata', function () {
+            var s = session;
+            if (!s || !s.compatible || s.restored || s.stopped || !current(s)) return;
+            s.restored = true;
+            if (s.position > 0 && app.PlayerVideo.to) app.PlayerVideo.to(s.position);
+        });
+    }
     if (app.PlayerVideo && app.PlayerVideo.listener) {
         var video = app.PlayerVideo.listener;
         video.follow('tracks', function (e) {
@@ -1151,6 +1230,8 @@
             } catch (ignore) { notify('Проверьте звуковую дорожку в плеере'); }
         });
         video.follow('timeupdate', function (e) {
+            if (session && session.stopped) return;
+            if (session && !session.attempted && e.current > 0 && isFinite(e.current)) session.position = e.current;
             var w = watching;
             if (!w || !w.entered || w.done || !(e.current > 0)) return;
             w.done = true;
@@ -1164,7 +1245,16 @@
             remember(history, releaseKey(w.item), { at: now, bps: w.bps, ms: (w.metadata || 0) + now - (w.buffer || w.entered) });
         });
         video.follow('error', function (e) {
-            if (watching && watching.entered && e.fatal) failed(watching);
+            if (!e || !e.fatal) return;
+            var s = session;
+            if (s && current(s)) {
+                if (s.compatible) return giveUp(s);
+                if (s.attempted) return;
+                var media = app.PlayerVideo.video && app.PlayerVideo.video();
+                if ((media && media.error && media.error.code === 3) ||
+                    (app.Lang && e.error === app.Lang.translate('player_error_one'))) return recover(s);
+            }
+            if (watching && watching.entered) failed(watching);
         });
     }
 }());
