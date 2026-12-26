@@ -493,7 +493,7 @@
         var source = movie.source || (params.card && params.card.source) || 'tmdb';
         if (!/^(?:tmdb|cub|kp)$/.test(source)) return '';
         return homeApp + '/?card=' + movie.id + '&media=' + (movie.original_name ? 'tv' : 'movie') +
-            '&source=' + source + '&home_list=' + season;
+            '&source=' + source + '&home_list=' + season + (params.homeEpisode ? '&episode=' + params.homeEpisode : '');
     }
     function offerHome(url) {
         app.Select.show({
@@ -517,7 +517,7 @@
         params.homeUnfiltered = all;
         var titles = queries(params);
         var season = 0;
-        if (params.movie && params.movie.original_name && params.movie.number_of_seasons &&
+        if (params.movie && (params.homeEpisode || (params.movie.original_name && params.movie.number_of_seasons)) &&
             !params.from_search && !params.clarification && !params.global &&
             (params.search === params.search_one || params.search === params.search_two)) {
             var suffix = /\sS(\d{1,2})$/i.exec(params.search);
@@ -768,13 +768,13 @@
                 stopSearch(ctx.job);
                 if (choice.voice) return chooseVoice(ctx);
                 back();
-                if (choice.refresh) return quick(ctx.params.movie, ctx.params.homeSeason, false, ctx.params.homeDownload);
+                if (choice.refresh) return quick(ctx.params.movie, ctx.params.homeSeason, false, ctx.params.homeDownload, ctx.params.homeEpisode);
                 if (choice.release) return play(choice.release, ctx, true);
                 manual(ctx, !!choice.all);
             }
         });
     }
-    function quick(movie, season, auto, download) {
+    function quick(movie, season, auto, download, episode) {
         if (!homeButtons()) return back();
         if (movie.original_name && movie.number_of_seasons > 1 && !season) {
             var seasons = [];
@@ -782,13 +782,14 @@
                 seasons.push({ title: 'Сезон ' + i, season: i });
             }
             return app.Select.show({ title: 'Выберите сезон', items: seasons, onBack: back,
-                onSelect: function (row) { back(); quick(movie, row.season, auto); } });
+                onSelect: function (row) { back(); quick(movie, row.season, auto, download, episode); } });
         }
         var suffix = season ? ' S' + (season < 10 ? '0' : '') + season : '';
         var ru = (movie.title || movie.name || movie.original_title || movie.original_name) + suffix;
         var en = (movie.original_title || movie.original_name || movie.title || movie.name) + suffix;
         var params = { movie: movie, url: '', title: 'Торренты', component: 'torrents', page: 1,
             search: ru, search_one: ru, search_two: en, homeQuick: true };
+        if (season && /^[1-9]\d{0,3}$/.test(episode)) params.homeEpisode = Number(episode);
         if (download && movieId(movie)) {
             params.homeDownload = true;
             params.title = 'Скачать на сервер';
@@ -811,7 +812,11 @@
 
     function movieRequest(id, body, done) {
         var xhr = new window.XMLHttpRequest();
-        function unavailable() { done({ state: 'unavailable' }); }
+        function unavailable() {
+            // Sandboxed TV shells may receive a CORS error instead of the 403.
+            var access = !standalone && (xhr.status === 403 || !xhr.status);
+            done({ state: 'unavailable', access: access });
+        }
         xhr.onload = function () {
             if (xhr.status !== 200) return unavailable();
             var data;
@@ -1034,12 +1039,13 @@
             // Let Lampa finish mounting the full card. A link never starts playback.
             window.setTimeout(function () {
                 if (app.Activity && app.Activity.active && app.Activity.active() !== e.object) return;
-                quick(movie, season, false);
+                var match = /[?&]episode=([1-9]\d{0,3})(?:&|$)/.exec(location.search);
+                quick(movie, season, false, false, match && match[1]);
             }, 0);
         }
     });
 
-    var watching;
+    var watching, buffers = typeof WeakMap === 'function' ? new WeakMap() : null;
     function clearWatch(w) {
         if (!w) return;
         window.clearTimeout(w.timer);
@@ -1075,7 +1081,12 @@
     }
     function deadline(w, delay) {
         window.clearTimeout(w.timer);
-        w.timer = window.setTimeout(function () { failed(w); }, delay);
+        w.timer = window.setTimeout(function () {
+            if (watching !== w || w.done || w.failed || pending || w.slow) return;
+            w.slow = true;
+            notify(w.entered ? 'Ждём начала воспроизведения…' : w.buffer ?
+                'Буфер заполняется медленно. «Назад» — к файлам.' : 'Ждём ответа от раздачи…');
+        }, delay);
     }
     if (contexts && app.Torrent && app.Torserver) {
         var start = app.Torrent.start;
@@ -1085,7 +1096,7 @@
             var ctx = contexts.get(item);
             downloadCard = ctx && ctx.params.homeDownload && movieId(ctx.params.movie);
             if (ctx) stopSearch(ctx.job);
-            if (ctx && !downloadCard && !ctx.params.homeUnfiltered && app.Torserver.url()) {
+            if (ctx && !downloadCard && (!ctx.params.homeUnfiltered || ctx.params.homeEpisode) && app.Torserver.url()) {
                 var studio = item.homePick.voices;
                 watching = { ctx: ctx, item: item, start: Date.now(), bytes: 0, bps: 0,
                     voice: item.homePick.preferred ? ctx.history.favorite : studio.length === 1 ? studio[0] : '' };
@@ -1117,11 +1128,13 @@
             saveMovie(movieFiles.filter(function (file) { return file.url === url; })[0]);
         }
         var w = streamRequest(e);
-        if (!w || w.done) return;
+        if (!w) return;
         if (e.params.url.indexOf('&preload') >= 0) {
             w.buffer = Date.now();
             w.bytes = 0;
+            w.waiting = w.failed = w.done = w.slow = false;
         }
+        if (w.done) return;
         if (!w.bytes && !w.waiting) {
             w.waiting = true;
             deadline(w, 30000);
@@ -1136,6 +1149,18 @@
             w.bytes = bytes;
             deadline(w, 30000);
         }
+    }
+    function chooseEpisode(w) {
+        if (watching !== w || movieFiles !== w.items || w.entered || w.buffer || w.failed ||
+            app.Controller.enabled().name !== 'modal' || profileKey() !== w.ctx.history.profile) return;
+        var params = w.ctx.params;
+        var matches = w.rendered.filter(function (row) {
+            return Number(row.element.season) === params.homeSeason &&
+                Number(row.element.episode) === params.homeEpisode;
+        });
+        if (matches.length === 1) matches[0].item.trigger('hover:enter');
+        else notify('Сезон ' + params.homeSeason + ', серия ' + params.homeEpisode +
+            ' — выберите файл вручную');
     }
     app.Listener.follow('torrent_file', function (e) {
         if (e.type === 'list_close') cancelCheck();
@@ -1158,6 +1183,16 @@
             }, 0);
             return;
         }
+        // The bundled Lampa preload closes the file picker overlay after 30 s
+        // without progress and never calls Player.play. Move only verified
+        // Samsung file selections to our cancellable preload below. Lampa
+        // still owns its playlist, history, file selection and return action.
+        if (e.type === 'render' && samsung && buffers && app.Loading && app.Loading.setProgress &&
+            app.Player && app.Player.listener && app.PlayerVideo && app.PlayerVideo.url && !downloadCard &&
+            selectedFile(e.element) && /&preload$/.test(e.element.url)) {
+            buffers.set(e.element, e.element.url);
+            e.element.url = e.element.url.replace(/&preload$/, '&play');
+        }
         if (e.type === 'onenter') saveMovie(e.element);
         if (e.type === 'list_close') movieFiles = saving = downloadCard = null;
         var w = watching;
@@ -1166,16 +1201,32 @@
             window.clearTimeout(w.timer);
             w.metadata = Date.now() - w.start;
             w.items = e.items;
+            w.rendered = [];
             if (!e.items.length) failed(w);
         }
-        if (e.type === 'render' && w.items === e.items && w.ctx.instant && e.items.length === 1) {
+        if (e.type === 'render' && w.items === e.items && w.ctx.params.homeEpisode) {
+            w.rendered.push({element:e.element, item:e.item});
+            if (w.rendered.length === e.items.length) {
+                // Lampa schedules a ten-second autoplay for *any* single file.
+                // For an unmatched episode, keep manual OK but cancel that timer.
+                if (e.items.length === 1 && (Number(e.element.episode) !== w.ctx.params.homeEpisode ||
+                    Number(e.element.season) !== w.ctx.params.homeSeason)) {
+                    if (app.Keypad && app.Keypad.listener && app.Keypad.listener.send)
+                        window.setTimeout(function () {
+                            if (watching === w && movieFiles === e.items) app.Keypad.listener.send('keydown', {code:0});
+                        }, 0);
+                }
+                window.setTimeout(function () { chooseEpisode(w); }, 60);
+            }
+        } else if (e.type === 'render' && w.items === e.items && w.ctx.instant && e.items.length === 1) {
             window.setTimeout(function () {
                 if (watching === w && !w.buffer && !w.entered && !w.failed) e.item.trigger('hover:enter');
             }, 60);
         }
-        if (e.type === 'onenter' && w.items === e.items && !w.done) {
+        if (e.type === 'onenter' && w.items === e.items) {
             w.entered = Date.now();
-            deadline(w, 30000);
+            w.done = w.failed = w.slow = false;
+            if (!pending) deadline(w, 30000);
         }
         if (e.type === 'list_close') {
             clearWatch(w);
@@ -1191,6 +1242,7 @@
         var old = pending;
         pending = prepared = null;
         if (old) {
+            window.clearTimeout(old.poll);
             if (old.request) old.request.abort();
             if (old.loading) app.Loading.stop();
         }
@@ -1241,6 +1293,60 @@
             xhr.send(JSON.stringify(body));
         } catch (ignore) { finish(); }
     }
+    function warmFile(s, url, next) {
+        var changed = Date.now(), bytes = 0, first = true;
+        function currentFile() {
+            if (pending !== s) return false;
+            if (s.data.url === s.url && s.profile === profileKey()) return true;
+            cancelCheck();
+            return false;
+        }
+        function update() {
+            if (!currentFile()) return;
+            var xhr = s.request = new window.XMLHttpRequest();
+            function received() {
+                if (!currentFile() || xhr !== s.request) return;
+                s.request = null;
+                var res = {};
+                try { if (xhr.status === 200) res = JSON.parse(xhr.responseText) || {}; } catch (ignore) {}
+                var value = Number(res.preloaded_bytes) || 0, goal = Number(res.preload_size) || 0;
+                if (goal > 0 && res.torrent_size > 0) goal = Math.min(goal, Number(res.torrent_size));
+                if (value > bytes) { bytes = value; changed = Date.now(); }
+                if (watching && watching.hash === s.data.torrent_hash) {
+                    watching.bytes = bytes;
+                    watching.bps = Number(res.download_speed) || watching.bps;
+                }
+                if ((goal > 0 && value >= goal * 0.95) || (value > 0 && !goal)) return next();
+                if (Date.now() - changed >= 90000) {
+                    cancelCheck();
+                    var files = movieFiles;
+                    var close = function () { app.Controller.toggle(files ? 'modal' : 'content'); };
+                    app.Select.show({
+                        title: bytes ? 'Буфер не пополняется' : 'Раздача не отдаёт данные',
+                        items: [{title:'Повторить',retry:true},{title:'Вернуться к файлам'}],
+                        onBack: close, onSelect: function (item) {
+                            close();
+                            if (item.retry && files === movieFiles && s.data.url === s.url && s.profile === profileKey())
+                                app.Player.play(s.data);
+                        }
+                    });
+                    return;
+                }
+                var detail = bytes ? copySize(bytes) + (goal ? ' из ' + copySize(goal) : '') : 'Ждём данные от раздачи…';
+                if (res.download_speed > 0) detail += ' · ' + copySize(res.download_speed) + '/с';
+                app.Loading.setProgress(goal ? Math.min(100, 100 * value / goal) : 0, detail);
+                s.poll = window.setTimeout(update, 1000);
+            }
+            xhr.onload = xhr.ontimeout = xhr.onerror = received;
+            try {
+                xhr.open('GET', first ? url : url.replace(/&preload$/, '&stat'), true);
+                first = false;
+                xhr.timeout = 4500;
+                xhr.send();
+            } catch (ignore) { received(); }
+        }
+        update();
+    }
     // Pause before Lampa creates a video element. Its ready listeners need
     // the real element synchronously, including on an automatic episode change.
     function checkPlayback(e) {
@@ -1248,8 +1354,14 @@
         endPlayback();
         var s = selectedFile(e.data);
         if (!s || typeof e.abort !== 'function' || !app.Player.play) return;
+        var buffer = buffers && buffers.get(e.data);
+        if (buffer && buffer.replace(/&preload$/, '&play') !== s.url) buffer = null;
         e.abort();
         pending = s;
+        if (watching && watching.hash === s.data.torrent_hash) {
+            window.clearTimeout(watching.timer);
+            watching.buffer = Date.now();
+        }
         if (app.Loading && app.Loading.start && app.Loading.stop) {
             s.loading = true;
             app.Loading.start(function () {
@@ -1257,8 +1369,14 @@
                 cancelCheck();
                 if (watching && watching.hash === s.data.torrent_hash) window.clearTimeout(watching.timer);
                 if (s.data.continue_play && app.Player.close) app.Player.close();
-            }, 'Проверяю совместимость с Samsung…');
+            }, buffer ? 'Буферизация…' : 'Проверяю совместимость с Samsung…', buffer ? {media:s.data} : {});
         }
+        if (buffer) warmFile(s, buffer, function () { preflight(s); });
+        else preflight(s);
+    }
+    function preflight(s) {
+        if (pending !== s) return;
+        if (s.loading && app.Loading.setText) app.Loading.setText('Проверяю совместимость с Samsung…');
         var nativePlayer = app.Platform && app.Platform.is && app.Platform.is('tizen') && app.Storage.field &&
             app.Storage.field('player') === 'tizen';
         askServer(s, nativePlayer ? 'qn85a' : 'qn85a-web', function (url) {
@@ -1402,8 +1520,8 @@
                 if (s.compatible) return giveUp(s);
                 if (s.attempted) return s.request ? undefined : giveUp(s);
                 var media = app.PlayerVideo.video && app.PlayerVideo.video();
-                if ((media && media.error && (media.error.code === 3 || (!samsung && media.error.code === 4))) ||
-                    /PLAYER_ERROR_NOT_SUPPORTED_(FILE|FORMAT)\b/.test(e.error || '') ||
+                if ((media && media.error && (media.error.code === 3 || media.error.code === 4)) ||
+                    /PLAYER_ERROR_(?:NOT_SUPPORTED_(?:FILE|FORMAT|CODEC)|INVALID_CODEC|DECODE_FAILED)\b/.test(e.error || '') ||
                     (app.Lang && e.error === app.Lang.translate('player_error_one'))) return recover(s);
             }
             if (watching && watching.entered) failed(watching);
@@ -1430,6 +1548,7 @@
     if (typeof document !== 'undefined' && app.Component && app.Activity && app.Controller) {
         installCinema(app, {
             standalone: standalone, available: homeButtons, movieId: movieId, quick: quick, bytes: copySize,
+            homeDownloads: homeApp + '/?asabis=downloads',
             status: function (id, done) { movieRequest(id, null, done); },
             watch: watchCopy, change: changeCopy
         });
@@ -2362,7 +2481,12 @@ function installCinema(app, api) {
         book: '<path d="M5 20.3V5a2 2 0 012-2h10a2 2 0 012 2v15.3q0 1.1-.9.5L12 16.4l-6.1 4.4q-.9.6-.9-.5Z"/>',
         search: '<circle cx="10.6" cy="10.6" r="7.5"/><path d="m16 16 5.2 5.2"/>',
         menu: '<path d="M3 5.5h18M3 12h18M3 18.5h18"/>',
-        tools: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+        tools: '<path d="M9.6 3.2l.5-1.1h3.8l.6 2 2.8 1.6 2-.4 2 3.4-1.5 1.6v3.4l1.5 1.6-2 3.4-2-.4-2.8 1.6-.6 2h-3.8l-.6-2-2.8-1.6-2 .4-2-3.4 1.5-1.6v-3.4L2.7 8.7l2-3.4 2 .4 2.8-1.6Z"/><circle cx="12" cy="12" r="3.5"/>',
+        main: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
+        movie: '<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M3 10h18M10 4l-4 6m11-6-4 6"/>',
+        tv: '<rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8M10 8l5 3-5 3Z"/>',
+        server: '<rect x="3" y="3" width="18" height="7.5" rx="2"/><rect x="3" y="13.5" width="18" height="7.5" rx="2"/><path d="M7 6.8h.1M7 17.2h.1"/>',
+        profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/>',
         star: '<path fill="currentColor" stroke="none" d="m12 1 3.1 6.8 7.7.9-5.7 5.2 1.6 7.7-6.7-3.8-6.7 3.8 1.6-7.7-5.7-5.2 7.7-.9Z"/>',
         download: '<path d="M12 2.8v12m-5.3-5.3L12 15l5.3-5.5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4"/>',
         trash: '<path d="M3 6h18M9 6V3h6v3m-10 0 1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/>',
@@ -2456,40 +2580,100 @@ function installCinema(app, api) {
     }
     function notify(s) { if (app.Noty)
         app.Noty.show(s); }
+    function headAction(name) {
+        var _a, _b;
+        var node = (_b = (_a = app.Head) === null || _a === void 0 ? void 0 : _a.render(true)) === null || _b === void 0 ? void 0 : _b.querySelector('.open--' + name);
+        if (node)
+            node.dispatchEvent(new Event('hover:enter'));
+        else
+            notify('Раздел ещё не загружен. Повторите через несколько секунд.');
+    }
+    function settings() { headAction('settings'); }
+    function search() { var _a; (_a = app.Search) === null || _a === void 0 ? void 0 : _a.open({}); }
+    function menuItem(action) {
+        return document.querySelector('.menu__item[data-action="' + action + '"]');
+    }
     function menu() {
-        var _a;
-        if (!api.standalone) {
-            if ((_a = app.Menu) === null || _a === void 0 ? void 0 : _a.open)
-                app.Menu.open();
-            else
-                ctl.toggle('menu');
+        var _a, _b;
+        if (!allowed() || ctl.enabled().name === 'asabis_side')
             return;
-        }
+        var layer = box(document.body, 'drawer'), panel = box(layer, 'side', '', 'nav');
+        panel.setAttribute('aria-label', 'Меню Asabis');
+        brand(panel);
+        var entries = [];
+        var index = 0;
         var close = function () { return ctl.toggle('content'); };
-        var choices = [
-            { title: 'Главная', open: function () { return visit('main'); } },
-            { title: 'Поиск', open: function () { var _a; return (_a = app.Search) === null || _a === void 0 ? void 0 : _a.open({}); } },
-            { title: 'Избранное', open: function () { return visit('book'); } },
-            { title: 'История просмотра', open: function () { return activity.push({ component: 'favorite', type: 'history', title: 'История просмотра', url: '', page: 1 }); } },
-            { title: 'Загрузки', open: function () { return visit('downloads'); } },
-            { title: 'Настройки', open: function () {
+        function focus(i) {
+            entries[index].node.classList.remove('as-on');
+            index = Math.min(entries.length - 1, Math.max(0, i));
+            var node = entries[index].node;
+            node.classList.add('as-on');
+            if (node.offsetTop < panel.scrollTop)
+                panel.scrollTop = node.offsetTop;
+            if (node.offsetTop + node.offsetHeight > panel.clientHeight + panel.scrollTop)
+                panel.scrollTop = node.offsetTop + node.offsetHeight - panel.clientHeight;
+        }
+        function enter() {
+            if (ctl.enabled().name !== 'asabis_side')
+                return;
+            close();
+            if (allowed())
+                entries[index].run();
+        }
+        function add(key, title, icon, run) {
+            var node = box(panel, 'side-row', '', 'button');
+            node.type = 'button';
+            node.dataset.key = 'side-' + key;
+            glyph(node, icon);
+            box(node, 'caption', title, 'span');
+            var i = entries.length;
+            if ((visible === null || visible === void 0 ? void 0 : visible.kind) === key) {
+                index = i;
+                node.setAttribute('aria-current', 'page');
+            }
+            entries.push({ key: key, node: node, run: run });
+            node.onclick = function () { focus(i); enter(); };
+        }
+        if (app.Search)
+            add('search', 'Поиск', 'search', search);
+        tabs.forEach(function (_a) {
+            var key = _a[0], name = _a[1];
+            return add(key, name, key === 'downloads' ? 'download' : key, function () {
+                if ((visible === null || visible === void 0 ? void 0 : visible.kind) !== key)
+                    visit(key);
+            });
+        });
+        add('history', 'История просмотра', 'clock', function () {
+            var node = menuItem('history');
+            if (node)
+                node.dispatchEvent(new Event('hover:enter'));
+            else
+                activity.push({ component: 'favorite', type: 'history', title: 'История просмотра', url: '', page: 1 });
+        });
+        var extra = ['catalog', 'filter', 'relise', 'cartoon', 'anime', 'myperson', 'feed', 'subscribes', 'timetable', 'mytorrents']
+            .map(function (key) { var _a, _b; return ({ key: key, title: ((_b = (_a = menuItem(key)) === null || _a === void 0 ? void 0 : _a.textContent) === null || _b === void 0 ? void 0 : _b.trim()) || '' }); }).filter(function (item) { return item.title; });
+        if (extra.length)
+            add('more', 'Ещё разделы', 'more', function () { return app.Select.show({
+                title: 'Разделы', items: extra, onBack: menu, onSelect: function (item) {
                     var _a;
-                    var settings = (_a = app.Head) === null || _a === void 0 ? void 0 : _a.render(true).querySelector('.open--settings');
-                    if (settings)
-                        settings.dispatchEvent(new Event('hover:enter'));
-                    else
-                        ctl.toggle('head');
-                } }
-        ];
-        app.Select.show({ title: 'Asabis', items: choices, onBack: close, onSelect: function (item) {
-                close();
-                var choice = choices.find(function (c) { return c.title === item.title; });
-                if (choice)
-                    choice.open();
-            } });
+                    close();
+                    var entry = extra.find(function (row) { return row.title === item.title; });
+                    if (entry)
+                        (_a = menuItem(entry.key)) === null || _a === void 0 ? void 0 : _a.dispatchEvent(new Event('hover:enter'));
+                }
+            }); });
+        box(panel, 'side-rule');
+        if ((_b = (_a = app.Head) === null || _a === void 0 ? void 0 : _a.render(true)) === null || _b === void 0 ? void 0 : _b.querySelector('.open--profile:not(.hide)'))
+            add('profile', 'Профиль', 'profile', function () { return headAction('profile'); });
+        add('settings', 'Настройки', 'tools', settings);
+        layer.onclick = function (e) { if (e.target === layer)
+            close(); };
+        ctl.add('asabis_side', { invisible: true, toggle: function () { return focus(index); }, gone: function () { return layer.remove(); },
+            up: function () { return focus(index - 1); }, down: function () { return focus(index + 1); }, left: close, right: close, back: close, enter: enter });
+        ctl.toggle('asabis_side');
     }
     var style = document.createElement('style');
-    style.textContent = "/* One TV viewport, kept below Lampa's own menus, player and system dialogs. */ .as-cinema{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;z-index:16;background:#070a10;color:#f8f9fb;text-align:left;font:500 1.45vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif;letter-spacing:normal;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;box-sizing:border-box} .as-cinema[hidden],.menu--open .as-cinema,.settings--open .as-cinema,.search--open .as-cinema{display:none!important} .as-cinema *{box-sizing:border-box} .as-cinema h1,.as-cinema h2{padding:0;margin:0;font:inherit;color:inherit} .as-cinema button{display:flex;position:relative;align-items:center;justify-content:center;flex:none;margin:0;outline:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;white-space:nowrap;line-height:1.2;padding:0;text-align:left;transition:background .12s,color .12s,transform .15s,box-shadow .12s} .as-cinema svg{width:1.89vw;height:1.89vw;display:block;flex:none} .as-cinema .as-nav{position:absolute;z-index:3;top:0;left:0;width:100%;height:7.7vw;padding:0 4.65vw;display:flex;align-items:center;background:linear-gradient(180deg,#05080ecf,#05080e00)} .as-cinema.as-scrolled .as-nav,.as-cinema.as-downloads-view .as-nav,.as-cinema.as-book-view .as-nav{background:linear-gradient(180deg,#080b11 0%,#080b11 82%,#080b1100)} .as-cinema .as-logo{display:flex;align-items:center;font-size:1.56vw;font-weight:800;letter-spacing:.16em;margin-right:5.25vw} .as-cinema .as-logo svg{color:#ff6538;width:2.38vw;height:2.1vw;margin-right:.72vw} .as-cinema .as-tab,.as-cinema .as-nav-back{height:3.38vw;padding:0 1.19vw;font-size:1.4vw;font-weight:550;letter-spacing:-.02em;color:#d4d7de;border-radius:2vw;text-shadow:0 .1vw .5vw #0005} .as-cinema .as-current{color:white;font-weight:700} .as-cinema .as-tab.as-current:after{content:\"\";position:absolute;left:1.22vw;right:1.22vw;bottom:0;height:.24vw;border-radius:2vw;background:#ff6538} .as-cinema .as-nav-back{padding:0 .8vw 0 .45vw;margin-right:.95vw} .as-cinema .as-nav-back svg{width:1.55vw;height:1.55vw;margin-right:.2vw} .as-full-view .as-logo{margin-right:1.55vw} .as-full-view .as-tab{padding:0 .87vw} .as-cinema .as-nav-search,.as-cinema .as-nav-menu,.as-cinema .as-refresh{border-radius:100%;width:3.7vw;height:3.7vw} .as-cinema .as-nav-search,.as-cinema .as-refresh{margin-left:auto} .as-cinema .as-nav-menu{margin-left:.19vw} .as-cinema .as-clock{font-weight:550;margin-left:1.42vw;font-size:1.57vw;letter-spacing:.012em;font-variant-numeric:tabular-nums} .as-cinema .as-body{width:100%;height:100%;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;padding-bottom:5vw;position:relative} .as-cinema .as-body::-webkit-scrollbar{display:none} .as-cinema .as-hero{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:34.2vw;padding:8.6vw 4.7vw 2.5vw} .as-cinema .as-art,.as-cinema .as-veil{position:absolute;left:0;right:0;top:0;bottom:-6.7vw;background-repeat:no-repeat;background-size:cover;background-position:center 32%;pointer-events:none} .as-cinema .as-art{background-color:#172432} .as-cinema .as-veil{background:linear-gradient(0deg,#070a10 0%,rgba(7,10,16,.91) 10%,rgba(7,10,16,.22) 35%,transparent 62%),linear-gradient(90deg,rgba(6,9,15,.98) 0%,rgba(6,9,15,.84) 20%,rgba(6,9,15,.48) 45%,rgba(6,9,15,.03) 75%),linear-gradient(180deg,#080e1640,transparent 55%)} .as-cinema .as-copy{position:relative;width:65vw} .as-cinema .as-title{font-size:4.7vw;font-weight:750;line-height:1.06;letter-spacing:-.044em;text-shadow:0 .18vw 1.1vw #0002;max-width:60vw;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-title.as-long{font-size:3.55vw} .as-cinema .as-meta{margin-top:1.28vw;display:flex;align-items:center;font-size:1.37vw;font-weight:550;color:#f2f3f5} .as-cinema .as-score,.as-cinema .as-datum{display:flex;align-items:center} .as-cinema .as-score{color:#ffce73;font-weight:700} .as-cinema .as-score svg{width:1.34vw;height:1.34vw;margin-right:.42vw} .as-cinema .as-meta>*+*:before{content:\"\";display:inline-block;width:.27vw;height:.27vw;border-radius:100%;background:#a6aab0;margin:0 .9vw} .as-cinema .as-overview{margin-top:1.27vw;max-width:42.6vw;font-size:1.45vw;letter-spacing:.001em;color:#d8dce2;line-height:1.47;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-buttons{display:flex;align-items:center;margin-top:2.15vw} .as-cinema .as-buttons button+button{margin-left:.85vw} .as-cinema .as-pill,.as-cinema .as-circle,.as-cinema .as-slide{background:rgba(229,236,255,.15);border-radius:4vw;height:4.12vw;padding:0 1.87vw;font-size:1.47vw;font-weight:650} .as-cinema .as-pill svg{width:1.67vw;height:1.67vw;margin-right:.7vw} .as-cinema .as-circle,.as-cinema .as-slide{width:4.12vw;padding:0} .as-cinema .as-marked svg{color:#ff7144;fill:currentColor} .as-cinema .as-primary{background:#ff6538;color:white} .as-cinema .as-primary.as-on{background:#ff6538;color:white;transform:scale(1.035);box-shadow:0 0 0 .22vw #ff744331,0 .3vw 1.7vw #e5441626} .as-cinema .as-dots{display:flex;position:absolute;bottom:5vw;right:4.6vw;align-items:center} .as-cinema .as-dot{width:.53vw;height:.53vw;border-radius:1vw;background:#ffffff67;margin-left:.53vw} .as-cinema .as-dot.as-selected{width:1.85vw;background:#ff6538} .as-cinema .as-slide{width:2.85vw;height:2.85vw;border:1px solid #ffffff50;background:#0002;margin-left:1.1vw} .as-cinema .as-slide svg{width:1.4vw} .as-cinema .as-rail{position:relative;margin:0 0 2.88vw;padding:0 4.7vw} .as-cinema .as-hero+.as-rail{margin-bottom:3.85vw} .as-cinema .as-heading{font-size:1.97vw;font-weight:680;letter-spacing:-.026em;line-height:1.16;margin-bottom:1.18vw} .as-cinema .as-heading:empty{display:none} .as-cinema .as-window{position:relative;clip-path:inset(-.65vw -.65vw -.65vw -.65vw)} .as-cinema .as-track{display:flex;align-items:flex-start;position:relative;transition:transform .19s ease-out} .as-cinema .as-tile{width:21.87vw;display:block;white-space:normal;min-width:0} .as-cinema .as-tile+.as-tile,.as-cinema .as-season+.as-season{margin-left:1.04vw} .as-cinema .as-poster,.as-cinema .as-cover{position:relative;overflow:hidden;background:linear-gradient(135deg,#283647,#141c2b);background-size:cover;background-position:center;height:12.08vw;width:100%;border-radius:.94vw;transition:box-shadow .13s,transform .13s;isolation:isolate} .as-cinema .as-poster:before,.as-cinema .as-cover:before{content:\"\";position:absolute;left:0;right:0;top:0;bottom:0;border:1px solid #ffffff15;border-radius:inherit;pointer-events:none} .as-cinema .as-remaining{position:absolute;top:auto;bottom:0;left:0;right:0;padding:2.5vw 1vw .87vw;font-size:1.2vw;font-weight:600;white-space:pre;line-height:1.35;background:linear-gradient(180deg,transparent,#03060ce0)} .as-cinema .as-progress{width:100%;position:absolute;left:0;bottom:0;height:.35vw;background:#ffffff52} .as-cinema .as-meter{height:100%;border-radius:inherit;background:#ff6939} .as-cinema .as-rating{position:absolute;top:.76vw;left:.74vw;background:#060b14bd;border-radius:.39vw;padding:.18vw .49vw;font-weight:650;font-size:1.18vw} .as-cinema .as-tile-title,.as-cinema .as-tile-sub{margin-top:.64vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.32;font-size:1.45vw;font-weight:600;letter-spacing:-.01em} .as-cinema .as-tile-sub{color:#adb3bd;font-size:1.23vw;margin-top:.17vw;font-weight:500;white-space:pre} .as-cinema .as-rail:last-child{margin-bottom:0} .as-cinema .as-tile.as-on .as-poster,.as-cinema .as-season.as-on,.as-cinema .as-cover.as-on{box-shadow:0 0 0 .16vw #0a0c11,0 0 0 .39vw #ff6a3d;transform:scale(1.016)} .as-cinema .as-tile.as-on .as-tile-title{color:#ff8058} .as-cinema.as-full-view .as-overview{max-width:48vw;-webkit-line-clamp:3} .as-cinema.as-full-view .as-hero{min-height:35.6vw} .as-cinema .as-season{width:21.85vw;position:relative;background:#1a222f;align-items:flex-start;flex-direction:column;padding:1.35vw 1.25vw;overflow:hidden;height:10.45vw;justify-content:flex-end;border-radius:.94vw} .as-cinema .as-season-art,.as-cinema .as-season-art:after{position:absolute;left:0;top:0;width:100%;height:100%;background-size:cover;background-position:50% 27%} .as-cinema .as-season-art{opacity:.82} .as-cinema .as-season-art:after{content:\"\";background:linear-gradient(0deg,#02050b 0%,#080b1150 75%)} .as-cinema .as-season-no,.as-cinema .as-season-sub{position:relative;font-size:1.7vw;font-weight:670;letter-spacing:-.02em} .as-cinema .as-season-sub{font-size:1.25vw;font-weight:500;color:#ccd1d9;margin-top:.39vw} .as-cinema .as-season svg{position:absolute;top:1vw;right:1vw;background:#ff6538;border-radius:100%;width:1.85vw;height:1.85vw;padding:.32vw} .as-book-view .as-body,.as-downloads-view .as-body{padding:9.1vw 4.7vw 4vw;background:radial-gradient(ellipse at 91% -8%,#1d3348 0%,#0a0e16 52%,#070a10 85%)} .as-book-view .as-rail{padding:0} .as-cinema .as-page-heading{display:flex;align-items:center;margin-bottom:2.16vw} .as-cinema .as-page-title{font-weight:700;font-size:3.45vw;letter-spacing:-.04em} .as-book-view .as-page-title{margin-bottom:2vw} .as-cinema .as-count{margin-left:1.05vw;padding:.26vw .82vw;background:#ffffff16;border-radius:1vw;color:#e1e4eb;font-variant-numeric:tabular-nums} .as-cinema .as-storage{margin-left:auto;font-size:1.42vw;color:#bcc7d6} .as-cinema .as-filters{display:flex;align-items:center;margin-bottom:1.6vw} .as-cinema .as-filter{margin-right:.72vw;color:#d9dfea;border-radius:3vw;padding:.77vw 1.55vw;font-size:1.4vw;background:#ffffff0d;font-weight:550} .as-cinema .as-filter.as-current{background:#ff6538;color:white} .as-cinema .as-filter.as-current.as-on{box-shadow:0 0 0 .18vw #0a0c11,0 0 0 .37vw #ff6a3d} .as-cinema .as-download-row{display:flex;align-items:center;background:#171e29aa;border:1px solid #ffffff10;border-radius:1.25vw;padding:.92vw 1.62vw .92vw .95vw;margin-bottom:.97vw;height:10.47vw} .as-cinema .as-cover{width:15.15vw;height:8.55vw;flex:none} .as-cinema .as-download-body{width:45vw;min-width:0;margin-left:1.84vw;margin-right:auto} .as-cinema .as-download-name{font-size:1.79vw;font-weight:650;margin-bottom:.62vw;letter-spacing:-.023em;text-overflow:ellipsis;white-space:nowrap;overflow:hidden} .as-cinema .as-download-info{display:flex;align-items:center;font-size:1.31vw} .as-cinema .as-state{color:#ff8055;display:flex;align-items:center;font-weight:570} .as-cinema .as-state.as-ready{color:#79d7b6;flex-direction:row-reverse} .as-cinema .as-state svg{height:1.39vw;width:1.39vw;margin-right:.36vw} .as-cinema .as-volume{color:#acb6c4;margin-left:1.35vw;white-space:pre} .as-cinema .as-download-bar{background:#353f4b;border-radius:2vw;height:.45vw;max-width:36vw;margin-top:1.05vw;overflow:hidden} .as-cinema .as-download-row .as-pill,.as-cinema .as-download-row .as-circle{height:3.85vw;margin-left:.84vw} .as-cinema .as-download-row .as-circle{width:3.85vw} .as-cinema .as-empty{text-align:center;padding:6.7vw 0 1.2vw;position:relative} .as-cinema .as-empty>svg{width:4.1vw;height:4.1vw;margin:0 auto 1.5vw;color:#ff7245} .as-cinema .as-empty-title{font-size:2.12vw;font-weight:650} .as-cinema .as-empty-detail{color:#b4bdcb;margin-top:.9vw} .as-cinema .as-empty .as-buttons,.as-cinema .as-empty-link{display:flex;justify-content:center} .as-cinema button.as-on:not(.as-tile):not(.as-season):not(.as-cover):not(.as-primary){color:#10151d;background:#fff;text-shadow:none} .as-cinema button.as-remove.as-on{box-shadow:0 0 0 .24vw #ff7049} .as-cinema button.as-tab.as-on:after{display:none} .asabis-style .menu__item.focus,.asabis-style .settings-folder.focus,.asabis-style .selectbox-item.focus,.asabis-style .full-start__button.focus{background:#ff6538;color:#fff;border-radius:.75em} .asabis-style .card.focus .card__view:after,.asabis-style .card.hover .card__view:after{border-color:#ff6538} .asabis-style .card__view{border-radius:.72em} .asabis-style .menu__box,.asabis-style .selectbox__body,.asabis-style .settings__body{background-color:#111a24} @media (hover:hover){.as-cinema button:not(.as-on):hover{box-shadow:0 0 0 .12vw #ffffff75;border-radius:1.8vw}.as-cinema button.as-tile:hover{border-radius:.9vw}} @media (prefers-reduced-motion:reduce){.as-cinema *{transition:none!important}} /* Native Lampa activities share the same brand, destinations and system actions. */ .asabis-header{z-index:17} .asabis-screen:not(.asabis-tools) .asabis-header,.asabis-tools .as-cinema .as-nav{display:none!important} .as-global{display:flex;align-items:center;padding:0 2.8vw;height:4em;max-height:7.6vw;background:linear-gradient(#070a10,#0d141ef5);box-shadow:0 .6vw 2.8vw #02060e4d;overflow:hidden;font-weight:550} .as-global .as-logo{display:flex;align-items:center;color:#fff;font:bold 1.43vw Arial;letter-spacing:.16em;margin-right:1.55vw} .as-global .as-logo svg{color:#ff6538;width:2.17vw;height:1.94vw;margin-right:.56vw} .as-global-button{display:flex;align-items:center;justify-content:center;flex:none;color:#edf0f7;font-size:1.27vw;line-height:1.24;cursor:pointer;padding:0 .89vw;border-radius:4vw;height:3.26vw} .as-global-button svg{width:1.82vw;height:1.82vw} .as-global .head__title{visibility:hidden;min-width:0;flex:1} .as-global .head__actions{display:flex;align-items:center;max-width:33vw;overflow:auto;scrollbar-width:none} .as-global .head__actions::-webkit-scrollbar,.as-global .head__markers,.as-global .head__time>div:not(.head__time-now){display:none} .as-global .head__time{margin-left:1.45vw} .as-global .head__time-now{font:550 1.55vw Arial} .as-global .head__action{width:3.4vw;height:3.4vw;flex:none;margin-left:.35vw;border-radius:50%} .as-global .head__action svg{height:1.73vw;width:1.73vw} .as-global .selector.focus{background:#ff6538;color:white} .asabis-tools .as-global{height:7.7vw;padding:0 4.65vw}";
+    style.textContent = "/* One TV viewport, kept below Lampa's own menus, player and system dialogs. */ .as-cinema{position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:hidden;z-index:16;background:#070a10;color:#f8f9fb;text-align:left;font:500 1.45vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif;letter-spacing:normal;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none;box-sizing:border-box} .as-cinema[hidden],.menu--open .as-cinema,.settings--open .as-cinema,.search--open .as-cinema{display:none!important} .as-cinema *{box-sizing:border-box} .as-cinema h1,.as-cinema h2{padding:0;margin:0;font:inherit;color:inherit} .as-cinema button{display:flex;position:relative;align-items:center;justify-content:center;flex:none;margin:0;outline:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;white-space:nowrap;line-height:1.2;padding:0;text-align:left;transition:background .12s,color .12s,transform .15s,box-shadow .12s} .as-cinema svg{width:1.89vw;height:1.89vw;display:block;flex:none} .as-cinema .as-nav{position:absolute;z-index:3;top:0;left:0;width:100%;height:7.7vw;padding:0 4.65vw;display:flex;align-items:center;background:linear-gradient(180deg,#05080ecf,#05080e00)} .as-cinema.as-scrolled .as-nav,.as-cinema.as-downloads-view .as-nav,.as-cinema.as-book-view .as-nav{background:linear-gradient(180deg,#080b11 0%,#080b11 82%,#080b1100)} .as-cinema .as-logo{display:flex;align-items:center;font-size:1.56vw;font-weight:800;letter-spacing:.16em;margin-right:5.25vw} .as-cinema .as-logo svg{color:#ff6538;width:2.38vw;height:2.1vw;margin-right:.72vw} .as-cinema .as-tab,.as-cinema .as-nav-back{height:3.38vw;padding:0 1.19vw;font-size:1.4vw;font-weight:550;letter-spacing:-.02em;color:#d4d7de;border-radius:2vw;text-shadow:0 .1vw .5vw #0005} .as-cinema .as-current{color:white;font-weight:700} .as-cinema .as-tab.as-current:after{content:\"\";position:absolute;left:1.22vw;right:1.22vw;bottom:0;height:.24vw;border-radius:2vw;background:#ff6538} .as-cinema .as-nav-back{padding:0 .8vw 0 .45vw;margin-right:.95vw} .as-cinema .as-nav-back svg{width:1.55vw;height:1.55vw;margin-right:.2vw} .as-full-view .as-logo{margin-right:1.55vw} .as-full-view .as-tab{padding:0 .87vw} .as-cinema .as-nav-search,.as-cinema .as-nav-menu,.as-cinema .as-refresh{border-radius:100%;width:3.7vw;height:3.7vw} .as-cinema .as-nav-search,.as-cinema .as-refresh{margin-left:auto} .as-cinema .as-nav-menu{margin-left:.19vw} .as-cinema .as-clock{font-weight:550;margin-left:1.42vw;font-size:1.57vw;letter-spacing:.012em;font-variant-numeric:tabular-nums} .as-cinema .as-body{width:100%;height:100%;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;padding-bottom:5vw;position:relative} .as-cinema .as-body::-webkit-scrollbar{display:none} .as-cinema .as-hero{position:relative;display:flex;flex-direction:column;justify-content:center;min-height:34.2vw;padding:8.6vw 4.7vw 2.5vw} .as-cinema .as-art,.as-cinema .as-veil{position:absolute;left:0;right:0;top:0;bottom:-6.7vw;background-repeat:no-repeat;background-size:cover;background-position:center 32%;pointer-events:none} .as-cinema .as-art{background-color:#172432} .as-cinema .as-veil{background:linear-gradient(0deg,#070a10 0%,rgba(7,10,16,.91) 10%,rgba(7,10,16,.22) 35%,transparent 62%),linear-gradient(90deg,rgba(6,9,15,.98) 0%,rgba(6,9,15,.84) 20%,rgba(6,9,15,.48) 45%,rgba(6,9,15,.03) 75%),linear-gradient(180deg,#080e1640,transparent 55%)} .as-cinema .as-copy{position:relative;width:65vw} .as-cinema .as-title{font-size:4.7vw;font-weight:750;line-height:1.06;letter-spacing:-.044em;text-shadow:0 .18vw 1.1vw #0002;max-width:60vw;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-title.as-long{font-size:3.55vw} .as-cinema .as-meta{margin-top:1.28vw;display:flex;align-items:center;font-size:1.37vw;font-weight:550;color:#f2f3f5} .as-cinema .as-score,.as-cinema .as-datum{display:flex;align-items:center} .as-cinema .as-score{color:#ffce73;font-weight:700} .as-cinema .as-score svg{width:1.34vw;height:1.34vw;margin-right:.42vw} .as-cinema .as-meta>*+*:before{content:\"\";display:inline-block;width:.27vw;height:.27vw;border-radius:100%;background:#a6aab0;margin:0 .9vw} .as-cinema .as-overview{margin-top:1.27vw;max-width:42.6vw;font-size:1.45vw;letter-spacing:.001em;color:#d8dce2;line-height:1.47;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .as-cinema .as-buttons{display:flex;align-items:center;margin-top:2.15vw} .as-cinema .as-buttons button+button{margin-left:.85vw} .as-cinema .as-pill,.as-cinema .as-circle,.as-cinema .as-slide{background:rgba(229,236,255,.15);border-radius:4vw;height:4.12vw;padding:0 1.87vw;font-size:1.47vw;font-weight:650} .as-cinema .as-pill svg{width:1.67vw;height:1.67vw;margin-right:.7vw} .as-cinema .as-circle,.as-cinema .as-slide{width:4.12vw;padding:0} .as-cinema .as-marked svg{color:#ff7144;fill:currentColor} .as-cinema .as-primary{background:#ff6538;color:white} .as-cinema .as-primary.as-on{background:#ff6538;color:white;transform:scale(1.035);box-shadow:0 0 0 .22vw #ff744331,0 .3vw 1.7vw #e5441626} .as-cinema .as-dots{display:flex;position:absolute;bottom:5vw;right:4.6vw;align-items:center} .as-cinema .as-dot{width:.53vw;height:.53vw;border-radius:1vw;background:#ffffff67;margin-left:.53vw} .as-cinema .as-dot.as-selected{width:1.85vw;background:#ff6538} .as-cinema .as-slide{width:2.85vw;height:2.85vw;border:1px solid #ffffff50;background:#0002;margin-left:1.1vw} .as-cinema .as-slide svg{width:1.4vw} .as-cinema .as-rail{position:relative;margin:0 0 2.88vw;padding:0 4.7vw} .as-cinema .as-hero+.as-rail{margin-bottom:3.85vw} .as-cinema .as-heading{font-size:1.97vw;font-weight:680;letter-spacing:-.026em;line-height:1.16;margin-bottom:1.18vw} .as-cinema .as-heading:empty{display:none} .as-cinema .as-window{position:relative;clip-path:inset(-.65vw -.65vw -.65vw -.65vw)} .as-cinema .as-track{display:flex;align-items:flex-start;position:relative;transition:transform .19s ease-out} .as-cinema .as-tile{width:21.87vw;display:block;white-space:normal;min-width:0} .as-cinema .as-tile+.as-tile,.as-cinema .as-season+.as-season{margin-left:1.04vw} .as-cinema .as-poster,.as-cinema .as-cover{position:relative;overflow:hidden;background:linear-gradient(135deg,#283647,#141c2b);background-size:cover;background-position:center;height:12.08vw;width:100%;border-radius:.94vw;transition:box-shadow .13s,transform .13s;isolation:isolate} .as-cinema .as-poster:before,.as-cinema .as-cover:before{content:\"\";position:absolute;left:0;right:0;top:0;bottom:0;border:1px solid #ffffff15;border-radius:inherit;pointer-events:none} .as-cinema .as-remaining{position:absolute;top:auto;bottom:0;left:0;right:0;padding:2.5vw 1vw .87vw;font-size:1.2vw;font-weight:600;white-space:pre;line-height:1.35;background:linear-gradient(180deg,transparent,#03060ce0)} .as-cinema .as-progress{width:100%;position:absolute;left:0;bottom:0;height:.35vw;background:#ffffff52} .as-cinema .as-meter{height:100%;border-radius:inherit;background:#ff6939} .as-cinema .as-rating{position:absolute;top:.76vw;left:.74vw;background:#060b14bd;border-radius:.39vw;padding:.18vw .49vw;font-weight:650;font-size:1.18vw} .as-cinema .as-tile-title,.as-cinema .as-tile-sub{margin-top:.64vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.32;font-size:1.45vw;font-weight:600;letter-spacing:-.01em} .as-cinema .as-tile-sub{color:#adb3bd;font-size:1.23vw;margin-top:.17vw;font-weight:500;white-space:pre} .as-cinema .as-rail:last-child{margin-bottom:0} .as-cinema .as-tile.as-on .as-poster,.as-cinema .as-season.as-on,.as-cinema .as-cover.as-on{box-shadow:0 0 0 .16vw #0a0c11,0 0 0 .39vw #ff6a3d;transform:scale(1.016)} .as-cinema .as-tile.as-on .as-tile-title{color:#ff8058} .as-cinema.as-full-view .as-overview{max-width:48vw;-webkit-line-clamp:3} .as-cinema.as-full-view .as-hero{min-height:35.6vw} .as-cinema .as-season{width:21.85vw;position:relative;background:#1a222f;align-items:flex-start;flex-direction:column;padding:1.35vw 1.25vw;overflow:hidden;height:10.45vw;justify-content:flex-end;border-radius:.94vw} .as-cinema .as-season-art,.as-cinema .as-season-art:after{position:absolute;left:0;top:0;width:100%;height:100%;background-size:cover;background-position:50% 27%} .as-cinema .as-season-art{opacity:.82} .as-cinema .as-season-art:after{content:\"\";background:linear-gradient(0deg,#02050b 0%,#080b1150 75%)} .as-cinema .as-season-no,.as-cinema .as-season-sub{position:relative;font-size:1.7vw;font-weight:670;letter-spacing:-.02em} .as-cinema .as-season-sub{font-size:1.25vw;font-weight:500;color:#ccd1d9;margin-top:.39vw} .as-cinema .as-season svg{position:absolute;top:1vw;right:1vw;background:#ff6538;border-radius:100%;width:1.85vw;height:1.85vw;padding:.32vw} .as-book-view .as-body,.as-downloads-view .as-body{padding:9.1vw 4.7vw 4vw;background:radial-gradient(ellipse at 91% -8%,#1d3348 0%,#0a0e16 52%,#070a10 85%)} .as-book-view .as-rail{padding:0} .as-cinema .as-page-heading{display:flex;align-items:center;margin-bottom:2.16vw} .as-cinema .as-page-title{font-weight:700;font-size:3.45vw;letter-spacing:-.04em} .as-book-view .as-page-title{margin-bottom:2vw} .as-cinema .as-count{margin-left:1.05vw;padding:.26vw .82vw;background:#ffffff16;border-radius:1vw;color:#e1e4eb;font-variant-numeric:tabular-nums} .as-cinema .as-storage{margin-left:auto;font-size:1.42vw;color:#bcc7d6} .as-cinema .as-filters{display:flex;align-items:center;margin-bottom:1.6vw} .as-cinema .as-filter{margin-right:.72vw;color:#d9dfea;border-radius:3vw;padding:.77vw 1.55vw;font-size:1.4vw;background:#ffffff0d;font-weight:550} .as-cinema .as-filter.as-current{background:#ff6538;color:white} .as-cinema .as-filter.as-current.as-on{box-shadow:0 0 0 .18vw #0a0c11,0 0 0 .37vw #ff6a3d} .as-cinema .as-download-row{display:flex;align-items:center;background:#171e29aa;border:1px solid #ffffff10;border-radius:1.25vw;padding:.92vw 1.62vw .92vw .95vw;margin-bottom:.97vw;height:10.47vw} .as-cinema .as-cover{width:15.15vw;height:8.55vw;flex:none} .as-cinema .as-download-body{width:45vw;min-width:0;margin-left:1.84vw;margin-right:auto} .as-cinema .as-download-name{font-size:1.79vw;font-weight:650;margin-bottom:.62vw;letter-spacing:-.023em;text-overflow:ellipsis;white-space:nowrap;overflow:hidden} .as-cinema .as-download-info{display:flex;align-items:center;font-size:1.31vw} .as-cinema .as-state{color:#ff8055;display:flex;align-items:center;font-weight:570} .as-cinema .as-state.as-ready{color:#79d7b6;flex-direction:row-reverse} .as-cinema .as-state svg{height:1.39vw;width:1.39vw;margin-right:.36vw} .as-cinema .as-volume{color:#acb6c4;margin-left:1.35vw;white-space:pre} .as-cinema .as-download-bar{background:#353f4b;border-radius:2vw;height:.45vw;max-width:36vw;margin-top:1.05vw;overflow:hidden} .as-cinema .as-download-row .as-pill,.as-cinema .as-download-row .as-circle{height:3.85vw;margin-left:.84vw} .as-cinema .as-download-row .as-circle{width:3.85vw} .as-cinema .as-empty{text-align:center;padding:6.7vw 0 1.2vw;position:relative} .as-cinema .as-empty>svg{width:4.1vw;height:4.1vw;margin:0 auto 1.5vw;color:#ff7245} .as-cinema .as-empty-title{font-size:2.12vw;font-weight:650} .as-cinema .as-empty-detail{color:#b4bdcb;margin-top:.9vw} .as-cinema .as-empty .as-buttons,.as-cinema .as-empty-link{display:flex;justify-content:center} .as-cinema button.as-on:not(.as-tile):not(.as-season):not(.as-cover):not(.as-primary){color:#10151d;background:#fff;text-shadow:none} .as-cinema button.as-remove.as-on{box-shadow:0 0 0 .24vw #ff7049} .as-cinema button.as-tab.as-on:after{display:none} .asabis-style .menu__item.focus,.asabis-style .settings-folder.focus,.asabis-style .selectbox-item.focus,.asabis-style .full-start__button.focus{background:#ff6538;color:#fff;border-radius:.75em} .asabis-style .card.focus .card__view:after,.asabis-style .card.hover .card__view:after{border-color:#ff6538} .asabis-style .card__view{border-radius:.72em} .asabis-style .menu__box,.asabis-style .selectbox__body,.asabis-style .settings__body{background-color:#111a24} @media (hover:hover){.as-cinema button:not(.as-on):hover{box-shadow:0 0 0 .12vw #ffffff75;border-radius:1.8vw}.as-cinema button.as-tile:hover{border-radius:.9vw}} @media (prefers-reduced-motion:reduce){.as-cinema *{transition:none!important}} /* Native Lampa activities share the same brand, destinations and system actions. */ .asabis-header{z-index:17} .asabis-screen .asabis-header{display:none!important} .as-global{display:flex;align-items:center;padding:0 2.8vw;height:4em;max-height:7.6vw;background:linear-gradient(#070a10,#0d141ef5);box-shadow:0 .6vw 2.8vw #02060e4d;overflow:hidden;font-weight:550} .as-global .as-logo{display:flex;align-items:center;color:#fff;font:bold 1.43vw Arial;letter-spacing:.16em;margin-right:1.55vw} .as-global .as-logo svg{color:#ff6538;width:2.17vw;height:1.94vw;margin-right:.56vw} .as-global-button{display:flex;align-items:center;justify-content:center;flex:none;color:#edf0f7;font-size:1.27vw;line-height:1.24;cursor:pointer;padding:0 .89vw;border-radius:4vw;height:3.26vw} .as-global-button svg{width:1.82vw;height:1.82vw} .as-global .head__title{visibility:hidden;min-width:0;flex:1} .as-global .head__actions{display:flex;align-items:center;max-width:33vw;overflow:auto;scrollbar-width:none} .as-global .head__actions::-webkit-scrollbar,.as-global .head__markers,.as-global .head__time>div:not(.head__time-now){display:none} .as-global .head__time{margin-left:1.45vw} .as-global .head__time-now{font:550 1.55vw Arial} .as-global .head__action{width:3.4vw;height:3.4vw;flex:none;margin-left:.35vw;border-radius:50%} .as-global .head__action svg{height:1.73vw;width:1.73vw} .as-global .selector.focus{background:#ff6538;color:white} .as-drawer{position:fixed;top:0;left:0;right:0;bottom:0;z-index:48;background:linear-gradient(90deg,#03060ce6,#02050ac4 38%,#02050a66);color:#f6f7fa;font:500 1.53vw/1.26 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Arial,sans-serif} .as-side{position:relative;width:28vw;height:100%;overflow:auto;scrollbar-width:none;padding:3.1vw 1.85vw;box-sizing:border-box;background:linear-gradient(160deg,#182331,#0c131d 50%,#080e16);box-shadow:1.6vw 0 4vw #03060c70;border-right:1px solid #ffffff0f} .as-side::-webkit-scrollbar{display:none} .as-side .as-logo{display:flex;align-items:center;margin:0 1.1vw 2.45vw;font-size:1.66vw;font-weight:750;letter-spacing:.18em} .as-side .as-logo svg{width:2.66vw;height:2.4vw;margin-right:.77vw;color:#ff6b40} .as-side .as-side-row{display:flex;align-items:center;outline:none;border:none;width:100%;border-radius:.95vw;padding:0 1.3vw;height:4.07vw;margin:0 0 .18vw;background:none;color:#dae1eb;cursor:pointer;font:inherit;text-align:left} .as-side-row svg{width:1.92vw;height:1.92vw;margin-right:1.25vw} .as-side .as-side-row[aria-current]{background:#ffffff0b;color:#fff} .as-side-row[aria-current] svg{color:#ff774f} .as-side-row[aria-current]:after{content:\"\";background:#ff7143;border-radius:50%;width:.58vw;height:.58vw;margin-left:auto} .as-side .as-side-row.as-on{background:#fff;color:#0a1019;font-weight:650} .as-side-rule{margin:1vw 1.1vw;border-top:1px solid #ffffff23} .as-cinema .as-address{font-size:1.27vw;margin-top:1vw;color:#b9c3cf;text-align:center} .as-cinema .as-empty-link button+button{margin-left:1vw} .asabis-style .settings__layer{background:#01040baa} .asabis-style .settings .settings__content{width:42%;max-width:100%;background:linear-gradient(152deg,#182434,#0b121d 58%);box-shadow:-1vw 0 4vw #0005;color:#f4f6fb} .asabis-style .settings__head{padding:2.65vw 3.1vw 1.6vw} .asabis-style .settings__head:before,.asabis-style .search .search__body:before{content:\"ASABIS\";font:700 1.07vw/1.4 Arial,sans-serif;letter-spacing:.21em;color:#ff845d;display:block;margin-bottom:.6vw} .asabis-style .settings__title{font-weight:680;letter-spacing:-.03em;font-size:2.48vw} .asabis-style .settings .settings__body{background:none} .asabis-style .settings .settings-folder,.asabis-style .settings .settings-param{padding:1.05vw 1.35vw;margin:0 1.6vw .48vw;border-radius:1vw;background:#ffffff08} .asabis-style .settings-folder__name,.asabis-style .settings-param__name{font-size:1.55vw;font-weight:550} .asabis-style .settings-folder__icon{height:2vw;width:2vw;margin-right:1.3vw} .asabis-style .settings-folder[data-component=\"asabis\"] .settings-folder__icon,.asabis-style .settings-param__value{color:#ff845b} .asabis-style .settings-folder:after{content:\"\";display:block;width:.6vw;height:.6vw;border:solid currentColor;border-width:.14vw .14vw 0 0;transform:rotate(45deg);margin-left:auto;opacity:.6} .asabis-style .settings .settings-param__descr{font-size:1.14vw;line-height:1.4;opacity:.72} .asabis-style .settings .settings-folder.focus,.asabis-style .settings .settings-param.focus{color:#101823;background:#fff} .asabis-style .settings-param.focus .settings-param__value{color:#b5360d} .asabis-style .search,.asabis-style .settings-input .settings-input__content{color:#f2f5fc;background:radial-gradient(ellipse at 82% 0%,#1d334a,#0e1724 48%,#070b12)} .asabis-style .search .search__body{padding:0 3vw} .asabis-style .search .search__body:before{margin:.5vw 0 1.1vw} .asabis-style .search .search__keypad{padding-bottom:.9vw} .asabis-style .simple-keyboard-input,.asabis-style .settings-input__input,.asabis-style .search__input{border-radius:1vw;background-color:#080f1c;box-shadow:inset 0 0 0 .12vw #ffffff22;color:#fff} .asabis-style .simple-keyboard-input,.asabis-style .search__input{font-size:1.9vw;line-height:1.32;padding:1.05vw 1.6vw;box-sizing:border-box;min-height:4.7vw;margin-bottom:1.3vw} .asabis-style .search__input.filled,.asabis-style .simple-keyboard-input:focus{box-shadow:inset 0 0 0 .13vw #fe7849} .asabis-style .simple-keyboard .hg-row .hg-button{background:#ffffff12;border-radius:.68vw;font-weight:550;box-shadow:none;border:0;color:#f3f6fa;font-size:1.95vw} .asabis-style .simple-keyboard .hg-row .hg-functionBtn{background:#314051} .asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{SPACE}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{LANG}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{BKSP}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{ENTER}\"]:after,.asabis-style .simple-keyboard .hg-row .hg-button[data-skbtn=\"{SHIFT}\"]:after{background:none;margin:0;height:auto;width:auto;font:600 1.32vw/1.15 Arial,sans-serif} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{SPACE}\"]:after{content:\"Пробел\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{LANG}\"]:after{content:\"Язык\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{BKSP}\"]:after{content:\"←\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{ENTER}\"]:after{content:\"OK\"} .asabis-style .simple-keyboard .hg-button[data-skbtn=\"{SHIFT}\"]:after{content:\"↑\"} .asabis-style .simple-keyboard .hg-row .hg-button.focus,.asabis-style .simple-keyboard .hg-row .hg-button.hg-activeButton{background:#ff7143;color:#0b0f16;box-shadow:0 0 0 .17vw white} .asabis-style .search-source,.asabis-style .search-history-key{border-radius:3vw;background-color:#ffffff12;opacity:1;color:#c5cfdb} .asabis-style .search-source.active{background-color:#ff7143;color:#111927} .asabis-style .search-source.focus,.asabis-style .search-history-key.focus{color:#101724;background:#fff} .asabis-style .season-episode,.asabis-style .full-episode__body,.asabis-style .torrent-serial{background-color:#121d2b;border-radius:.8vw} .asabis-style .season-episode.focus,.asabis-style .full-episode.focus .full-episode__body,.asabis-style .torrent-serial.focus{background-color:#273547;color:white} .asabis-style .season-episode.focus:after,.asabis-style .full-episode.focus:after{border-color:#ff7647} @media(max-width:680px){.asabis-style .settings .settings__content{width:100%}.asabis-style .settings-folder__name,.asabis-style .settings-param__name{font-size:1.25em}.asabis-style .settings .settings-param__descr{font-size:1em}}";
     document.head.appendChild(style);
     var screens = new WeakMap();
     var instant = new WeakSet();
@@ -2673,10 +2857,6 @@ function installCinema(app, api) {
             this.root.classList.toggle('as-scrolled', this.main.scrollTop > 18);
         };
         ScreenView.prototype.vertical = function (d) {
-            if (this.y === 0 && d < 0 && restoreHead) {
-                ctl.toggle('head');
-                return;
-            }
             if (this.y + d < 0 || this.y + d >= this.lines.length) {
                 if (d > 0)
                     this.more();
@@ -2691,7 +2871,9 @@ function installCinema(app, api) {
             var l = this.lines[this.y];
             if (!l)
                 return;
-            if (l.index + d < 0 || l.index + d >= l.buttons.length)
+            if (l.index + d < 0)
+                return menu();
+            if (l.index + d >= l.buttons.length)
                 return;
             l.index += d;
             this.focus();
@@ -2746,9 +2928,8 @@ function installCinema(app, api) {
                 }
             });
             if (app.Search)
-                this.action(line, 'search', 'Поиск', 'search', function () { return app.Search.open({}); }, 'nav-search', false);
-            if (restoreHead)
-                this.action(line, 'tools', 'Профиль и настройки', 'tools', function () { return ctl.toggle('head'); }, 'nav-menu', false);
+                this.action(line, 'search', 'Поиск', 'search', search, 'nav-search', false);
+            this.action(line, 'tools', 'Настройки', 'tools', settings, 'nav-menu', false);
             this.action(line, 'menu', 'Меню Asabis', 'menu', menu, 'nav-menu', false);
             this.clock = box(nav, 'clock');
             this.updateTime();
@@ -2781,7 +2962,7 @@ function installCinema(app, api) {
         };
         ScreenView.prototype.feature = function (m) {
             var _this = this;
-            var _a, _b;
+            var _a, _b, _c;
             var detail = !!this.detail;
             var hero = box(this.main, 'hero'), art = box(hero, 'art');
             image(art, m, true);
@@ -2818,9 +2999,10 @@ function installCinema(app, api) {
                 else if (api.movieId(m)) {
                     var status_1 = (_b = this.copy) === null || _b === void 0 ? void 0 : _b.state;
                     var txt = ready ? 'Загружен' : status_1 === 'saving' ? percent(this.copy) + '%' : status_1 === 'stopping' ? 'Отмена…' :
-                        status_1 === 'failed' ? 'Повторить' : status_1 === 'unavailable' ? 'Проверить' : 'Скачать';
+                        status_1 === 'failed' ? 'Повторить' : ((_c = this.copy) === null || _c === void 0 ? void 0 : _c.access) ? 'Загрузки' : status_1 === 'unavailable' ? 'Проверить' : 'Скачать';
                     this.action(line, 'copy', txt, ready ? 'check' : 'download', function () {
-                        if (ready || status_1 === 'saving' || status_1 === 'stopping')
+                        var _a;
+                        if (ready || ((_a = _this.copy) === null || _a === void 0 ? void 0 : _a.access) || status_1 === 'saving' || status_1 === 'stopping')
                             visit('downloads');
                         else if (status_1 === 'unavailable' || !status_1)
                             _this.refresh();
@@ -3042,6 +3224,14 @@ function installCinema(app, api) {
             this.action(line, 'refresh', 'Обновить', 'refresh', function () { return _this.refresh(); }, 'refresh', false);
             if (this.loadState === 'wait')
                 return this.empty('Проверяю загрузки…', '', 'clock');
+            if (this.loadState === 'access') {
+                this.empty('Загрузки в домашнем Asabis', 'Lampa не получила доступ к файлам. Откройте раздел напрямую в домашней сети.', 'download');
+                var actions = this.line(box(this.main, 'empty-link'));
+                this.action(actions, 'home-downloads', 'Открыть загрузки', 'download', function () { return window.location.assign(api.homeDownloads); }, 'pill as-primary');
+                this.action(actions, 'retry', 'Повторить', 'refresh', function () { return _this.refresh(); });
+                box(this.main, 'address', api.homeDownloads.split('?')[0]);
+                return;
+            }
             if (this.loadState === 'offline')
                 return this.empty('Сервер недоступен', 'Проверьте подключение к домашней сети и доступ Lampa к загрузкам.', 'refresh', function () { return _this.refresh(); });
             var items = this.library.filter(function (r) { return _this.filter === 'all' || (r.state === 'ready' ? 'ready' : 'saving') === _this.filter; });
@@ -3097,11 +3287,14 @@ function installCinema(app, api) {
                         return /^(?:tmdb|cub|kp)-[1-9]\d{0,14}$/.test(r.card) && /^[a-f0-9]{32}$/.test(r.version) &&
                             ['saving', 'ready', 'stopping'].indexOf(r.state) >= 0;
                     }) : null;
-                    var state = items ? 'ok' : 'offline';
+                    var state = items ? 'ok' : result.access ? 'access' : 'offline';
                     changed = _this.loadState !== state || JSON.stringify(items) !== JSON.stringify(_this.library);
+                    if (state === 'access' && _this.loadState === 'wait' && _this.y === 1)
+                        _this.y = 2;
                     _this.loadState = state;
                     _this.library = items || [];
-                    delay = _this.library.some(function (r) { return r.state !== 'ready'; }) ? 4000 : 20000;
+                    if (items)
+                        delay = _this.library.some(function (r) { return r.state !== 'ready'; }) ? 4000 : 20000;
                 }
                 else {
                     changed = ((_a = _this.copy) === null || _a === void 0 ? void 0 : _a.state) !== result.state || ((_b = _this.copy) === null || _b === void 0 ? void 0 : _b.version) !== result.version || ((_c = _this.copy) === null || _c === void 0 ? void 0 : _c.percent) !== result.percent;
@@ -3146,7 +3339,7 @@ function installCinema(app, api) {
                 this.root.parentNode.removeChild(this.root);
             if (visible === this) {
                 visible = undefined;
-                document.body.classList.remove('asabis-screen', 'asabis-tools');
+                document.body.classList.remove('asabis-screen');
             }
         };
         ScreenView.prototype.bind = function () {
@@ -3170,7 +3363,6 @@ function installCinema(app, api) {
                 ctl.add('asabis', {
                     invisible: true, toggle: function () {
                         document.body.classList.add('asabis-screen');
-                        document.body.classList.remove('asabis-tools');
                         _this.root.hidden = false;
                         _this.focus();
                     },
@@ -3181,10 +3373,7 @@ function installCinema(app, api) {
                         _this.original();
                     else
                         menu(); },
-                    gone: function (next) {
-                        document.body.classList.toggle('asabis-tools', next === 'head');
-                        _this.root.hidden = ['player', 'player-loading', 'menu', 'search', 'settings'].indexOf(next) >= 0;
-                    }
+                    gone: function (next) { _this.root.hidden = ['player', 'player-loading', 'search', 'settings'].indexOf(next) >= 0; }
                 });
                 ctl.toggle('asabis');
                 if (this.detail && instant.has(this.page)) {
@@ -3207,12 +3396,44 @@ function installCinema(app, api) {
         };
         return ScreenView;
     }());
+    function bindEpisodes(page, rows) {
+        var card = page.card;
+        if (!card || !valid(card) || !Array.isArray(rows))
+            return;
+        rows.forEach(function (row) {
+            var season = Number(row.season_number || page.season), episode = Number(row.episode_number);
+            if (!row.params || !row.params.onEnter || row.comeing || !(season > 0 && episode > 0))
+                return;
+            var original = row.params.onEnter;
+            row.params.onEnter = function (item) {
+                var _a;
+                if (!allowed() || activity.active() !== page)
+                    return original(item);
+                var resume = function () { return ctl.toggle('content'); };
+                var watch = 'Смотреть', pick = 'Выбрать раздачу', mark = ((_a = row.timeline) === null || _a === void 0 ? void 0 : _a.percent) ? 'Отметить непросмотренной' : 'Отметить просмотренной';
+                app.Select.show({ title: 'Сезон ' + season + '  ·  Серия ' + episode,
+                    items: [{ title: watch }, { title: pick }, { title: mark }], onBack: resume, onSelect: function (choice) {
+                        resume();
+                        if (activity.active() !== page || !allowed())
+                            return;
+                        if (choice.title === mark)
+                            item.emit('mark');
+                        else
+                            api.quick(card, season, choice.title === watch, false, episode);
+                    } });
+            };
+        });
+    }
     function attach(page, late) {
         var _a, _b;
         if (late === void 0) { late = false; }
         if (!allowed() || screens.has(page))
             return;
         var comp = (_a = page.activity) === null || _a === void 0 ? void 0 : _a.component;
+        if ((comp === null || comp === void 0 ? void 0 : comp.use) && page.component === 'episodes') {
+            comp.use({ onBuild: function (data) { return bindEpisodes(page, data.results); } });
+            return;
+        }
         if (!(comp === null || comp === void 0 ? void 0 : comp.use) || !(page.component === 'main' || page.component === 'category' && (page.url === 'movie' || page.url === 'tv')))
             return;
         var screen = new ScreenView(page, page.component === 'main' ? 'main' : page.url === 'movie' ? 'movie' : 'tv');
@@ -3268,13 +3489,14 @@ function installCinema(app, api) {
     });
     ctl.listener.follow('toggle', function (event) {
         var _a;
-        if (event.name === 'head' && (visible === null || visible === void 0 ? void 0 : visible.active()) && ctl.enabled().name === 'head' &&
-            !document.body.classList.contains('asabis-tools')) {
+        if (event.name === 'menu' && ctl.enabled().name === 'menu' && allowed()) {
+            menu();
+            return;
+        }
+        if (event.name === 'head' && (visible === null || visible === void 0 ? void 0 : visible.active()) && ctl.enabled().name === 'head') {
             ctl.toggle('content');
             return;
         }
-        if (event.name === 'settings' || event.name === 'search')
-            document.body.classList.remove('asabis-tools');
         if (!content(event.name))
             return;
         var page = activity.active();
@@ -3285,18 +3507,36 @@ function installCinema(app, api) {
     });
     var installed = false;
     function ready() {
-        var _a;
         if (installed || !allowed())
             return;
         installed = true;
         document.body.classList.add('asabis-style');
         mountHead();
-        if (!api.standalone && ((_a = app.Menu) === null || _a === void 0 ? void 0 : _a.addButton))
-            app.Menu.addButton(svg('download'), 'Загрузки', function () {
-                var _a;
-                (_a = app.Menu) === null || _a === void 0 ? void 0 : _a.close();
-                visit('downloads');
-            });
+        var settingsApi = app.SettingsApi;
+        if ((settingsApi === null || settingsApi === void 0 ? void 0 : settingsApi.addComponent) && settingsApi.getParam) {
+            settingsApi.addComponent({ component: 'asabis', before: 'interface', icon: svg('play'), name: 'Asabis Player' });
+            var settings_1 = app.Settings;
+            if ((settings_1 === null || settings_1 === void 0 ? void 0 : settings_1.listener) && settings_1.render)
+                settings_1.listener.follow('open', function (e) {
+                    if (!allowed())
+                        return;
+                    var panel = settings_1.render(true), title = panel.querySelector('.settings__title');
+                    if (title)
+                        title.textContent = e.name === 'asabis' ? 'Asabis Player' : 'Настройки';
+                    if (e.name !== 'main')
+                        return;
+                    ['player', 'parser', 'server'].forEach(function (group, i) {
+                        var _a;
+                        var icon = (((_a = e.body) === null || _a === void 0 ? void 0 : _a[0]) || panel).querySelector('[data-component="' + group + '"] .settings-folder__icon');
+                        if (icon)
+                            icon.innerHTML = svg(['tv', 'search', 'server'][i]);
+                    });
+                });
+            ['player', 'parser'].forEach(function (group) { return (settingsApi.getParam(group) || []).forEach(function (item) {
+                if (/^(asabis_player_mode|home_prowlarr_(screen|sound|audio))$/.test(item.param.name))
+                    settingsApi.addParam(__assign(__assign({}, item), { component: 'asabis' }));
+            }); });
+        }
         var current = activity.active();
         if (current)
             attach(current, true);
